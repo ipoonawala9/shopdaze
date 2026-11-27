@@ -1,0 +1,180 @@
+package com.daze.catalog;
+
+import com.daze.catalog.dto.Facets;
+import com.daze.catalog.dto.ProductCard;
+import com.daze.catalog.dto.ProductPage;
+import com.daze.catalog.dto.Suggestion;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+/**
+ * Product listing and search over active products. Every user value is a bound parameter; the
+ * SQL text is assembled only from fixed fragments.
+ */
+@Repository
+public class ProductSearchRepository {
+
+    static final double SIMILARITY = 0.35;
+    private static final List<String> SIZE_ORDER = List.of("XS", "S", "M", "L");
+    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
+    private static final String HAYSTACK = "lower(p.name || ' ' || coalesce(p.nickname, ''))";
+    private static final String CARD_COLUMNS = """
+            p.slug, p.name, p.colour_label, p.mrp_paise, p.sale_price_paise,
+            (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1) as image,
+            (select i.url from product_images i where i.product_id = p.id order by i.sort_order offset 1 limit 1) as hover_image,
+            not exists (select 1 from product_variants v where v.product_id = p.id and v.stock > 0) as sold_out""";
+
+    private final JdbcClient jdbc;
+
+    public ProductSearchRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public ProductPage search(ProductQuery query) {
+        Map<String, Object> params = new HashMap<>();
+        String base = baseWhere(query, params);
+        String filtered = base + facetFilters(query, params);
+
+        long total = jdbc.sql("select count(*) from products p join categories c on c.id = p.category_id where " + filtered)
+                .params(params).query(Long.class).single();
+
+        String rank = query.q() == null ? "0"
+                : "ts_rank(p.search_vector, websearch_to_tsquery('english', :q)) + word_similarity(lower(:q), " + HAYSTACK + ")";
+        params.put("limit", query.pageSize());
+        params.put("offset", (long) query.page() * query.pageSize());
+        List<ProductCard> items = jdbc.sql("select " + CARD_COLUMNS + ", " + rank + " as rank"
+                        + " from products p join categories c on c.id = p.category_id where " + filtered
+                        + " order by " + orderBy(query) + " limit :limit offset :offset")
+                .params(params)
+                .query((rs, i) -> card(rs.getString("slug"), rs.getString("name"), rs.getString("colour_label"),
+                        rs.getLong("mrp_paise"), rs.getLong("sale_price_paise"), rs.getString("image"),
+                        rs.getString("hover_image"), rs.getBoolean("sold_out")))
+                .list();
+
+        return new ProductPage(items, total, query.page(), query.pageSize(), facets(base, params));
+    }
+
+    public List<Suggestion> suggest(String rawQuery, int limit) {
+        String q = rawQuery == null ? "" : rawQuery.strip();
+        if (q.codePointCount(0, q.length()) < 2) {
+            return List.of();
+        }
+        if (q.length() > ProductQuery.MAX_QUERY_LENGTH) {
+            q = q.substring(0, ProductQuery.MAX_QUERY_LENGTH);
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("q", q);
+        params.put("limit", limit);
+        String prefix = prefixQuery(q);
+        String match = "word_similarity(lower(:q), " + HAYSTACK + ") > " + SIMILARITY;
+        String rank = "word_similarity(lower(:q), " + HAYSTACK + ")";
+        if (prefix != null) {
+            params.put("pq", prefix);
+            match = "(" + match + " or p.search_vector @@ to_tsquery('simple', :pq))";
+            rank += " + ts_rank(p.search_vector, to_tsquery('simple', :pq))";
+        }
+        return jdbc.sql("select p.slug, p.name, p.sale_price_paise,"
+                        + " (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1) as image"
+                        + " from products p where p.status = 'ACTIVE' and " + match
+                        + " order by " + rank + " desc, p.featured_rank nulls last, p.slug limit :limit")
+                .params(params)
+                .query((rs, i) -> new Suggestion(rs.getString("slug"), rs.getString("name"), rs.getString("image"),
+                        rs.getLong("sale_price_paise")))
+                .list();
+    }
+
+    /** "lem dr" -> "lem:* & dr:*". Only letters and digits survive, so the tsquery can't be malformed. */
+    static String prefixQuery(String q) {
+        List<String> words = new ArrayList<>();
+        Matcher m = WORD.matcher(q.toLowerCase(Locale.ROOT));
+        while (m.find() && words.size() < 5) {
+            words.add(m.group() + ":*");
+        }
+        return words.isEmpty() ? null : String.join(" & ", words);
+    }
+
+    private static ProductCard card(String slug, String name, String colour, long mrp, long sale, String image,
+            String hover, boolean soldOut) {
+        return new ProductCard(slug, name, colour, mrp, sale, ProductCard.discountPercent(mrp, sale), image, hover, soldOut);
+    }
+
+    private static String baseWhere(ProductQuery query, Map<String, Object> params) {
+        StringBuilder w = new StringBuilder("p.status = 'ACTIVE'");
+        if (query.category() != null) {
+            w.append(" and c.slug = :category");
+            params.put("category", query.category());
+        }
+        if (query.collection() != null) {
+            w.append(" and exists (select 1 from product_collections pc join collections co on co.id = pc.collection_id"
+                    + " where pc.product_id = p.id and co.slug = :collection)");
+            params.put("collection", query.collection());
+        }
+        if (Boolean.TRUE.equals(query.onSale())) {
+            w.append(" and p.sale_price_paise < p.mrp_paise");
+        }
+        if (query.q() != null) {
+            w.append(" and (p.search_vector @@ websearch_to_tsquery('english', :q) or word_similarity(lower(:q), ")
+                    .append(HAYSTACK).append(") > ").append(SIMILARITY).append(")");
+            params.put("q", query.q());
+        }
+        return w.toString();
+    }
+
+    private static String facetFilters(ProductQuery query, Map<String, Object> params) {
+        StringBuilder w = new StringBuilder();
+        if (!query.sizes().isEmpty()) {
+            w.append(" and exists (select 1 from product_variants v where v.product_id = p.id and v.stock > 0 and v.size in (:sizes))");
+            params.put("sizes", List.copyOf(query.sizes()));
+        }
+        if (!query.colours().isEmpty()) {
+            w.append(" and p.colour_families && array[:colours]::text[]");
+            params.put("colours", List.copyOf(query.colours()));
+        }
+        if (query.minPrice() != null) {
+            w.append(" and p.sale_price_paise >= :minPrice");
+            params.put("minPrice", query.minPrice());
+        }
+        if (query.maxPrice() != null) {
+            w.append(" and p.sale_price_paise <= :maxPrice");
+            params.put("maxPrice", query.maxPrice());
+        }
+        return w.toString();
+    }
+
+    private static String orderBy(ProductQuery query) {
+        ProductSort sort = query.sort();
+        if (sort == null) {
+            sort = query.q() == null ? ProductSort.FEATURED : null;
+        }
+        String primary = sort == null ? "rank desc"
+                : switch (sort) {
+                    case FEATURED -> "p.featured desc, p.featured_rank nulls last, p.created_at desc";
+                    case NEWEST -> "p.created_at desc";
+                    case PRICE_ASC -> "p.sale_price_paise asc";
+                    case PRICE_DESC -> "p.sale_price_paise desc";
+                    case BESTSELLING -> "p.sold_count desc, p.featured_rank nulls last";
+                };
+        return primary + ", p.slug";
+    }
+
+    private Facets facets(String base, Map<String, Object> params) {
+        String from = " from products p join categories c on c.id = p.category_id where " + base;
+        List<String> sizes = jdbc.sql("select distinct v.size from product_variants v join products p on p.id = v.product_id"
+                        + " join categories c on c.id = p.category_id where " + base + " and v.stock > 0")
+                .params(params).query(String.class).list().stream()
+                .sorted(Comparator.comparingInt(SIZE_ORDER::indexOf)).toList();
+        List<String> colours = jdbc.sql("select distinct unnest(p.colour_families) as colour" + from + " order by colour")
+                .params(params).query(String.class).list();
+        long[] range = jdbc.sql("select coalesce(min(p.sale_price_paise), 0) as lo, coalesce(max(p.sale_price_paise), 0) as hi" + from)
+                .params(params).query((rs, i) -> new long[] {rs.getLong("lo"), rs.getLong("hi")}).single();
+        return new Facets(sizes, colours, range[0], range[1]);
+    }
+}
