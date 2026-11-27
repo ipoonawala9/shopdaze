@@ -45,7 +45,7 @@ class ProductSearchTest extends CatalogTestSupport {
 
     @Test
     void hostileSearchInputNeverErrors() throws Exception {
-        for (String q : List.of("'; drop table products; --", "%", "&|!:*", "\"unterminated", "🍒", "a".repeat(5000), "<script>", "\\", "--", "()")) {
+        for (String q : List.of("'; drop table products; --", "%", "&|!:*", "\"unterminated", "🍒", "a".repeat(5000), "<script>", "\\", "--", "()", "dress\u0000", "dr\u0000")) {
             api("/api/products?q=" + enc(q)).andExpect(status().isOk());
             api("/api/search/suggest?q=" + enc(q)).andExpect(status().isOk());
         }

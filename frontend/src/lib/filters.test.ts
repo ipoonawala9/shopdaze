@@ -16,6 +16,10 @@ describe("filters", () => {
     expect(parsed).toEqual({ sizes: ["M"], onSale: true });
   });
 
+  it("drops numbers the API would reject (huge or exponent overflow)", () => {
+    expect(parseFilters(new URLSearchParams("page=1e12&minPrice=1e30&maxPrice=50000"))).toEqual({ maxPrice: 50000 });
+  });
+
   it("builds the API query with category and collection", () => {
     const q = toApiQuery({ sizes: ["S"], sort: "newest" }, { category: "sets" });
     expect(new URLSearchParams(q).get("category")).toBe("sets");

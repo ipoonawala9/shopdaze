@@ -15,10 +15,14 @@ export type ProductFilters = {
 const list = (sp: URLSearchParams, key: string) =>
   sp.getAll(key).flatMap((v) => v.split(",")).map((v) => v.trim()).filter(Boolean);
 
-const amount = (raw: string | null) => {
+const MAX_PAGE = 10_000;
+const MAX_PRICE_PAISE = 100_000_000; // ₹10 lakh
+
+/** A whole number in [0, max], else undefined. Rejects values like 1e30 that would serialise as "1e+30". */
+const amount = (raw: string | null, max: number) => {
   if (raw === null || raw.trim() === "") return undefined;
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 0 ? Math.round(n) : undefined;
+  return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n) : undefined;
 };
 
 /** Reads filters from the URL. Invalid values are dropped, so a bad link still shows products. */
@@ -28,14 +32,14 @@ export function parseFilters(sp: URLSearchParams): ProductFilters {
   if (sizes.length) f.sizes = sizes;
   const colours = list(sp, "colours").filter((c) => /^[a-z-]{1,20}$/.test(c));
   if (colours.length) f.colours = colours;
-  const minPrice = amount(sp.get("minPrice"));
+  const minPrice = amount(sp.get("minPrice"), MAX_PRICE_PAISE);
   if (minPrice !== undefined) f.minPrice = minPrice;
-  const maxPrice = amount(sp.get("maxPrice"));
+  const maxPrice = amount(sp.get("maxPrice"), MAX_PRICE_PAISE);
   if (maxPrice !== undefined) f.maxPrice = maxPrice;
   if (sp.get("onSale") === "true") f.onSale = true;
   const sort = sp.get("sort");
   if (sort && (SORTS as readonly string[]).includes(sort)) f.sort = sort as Sort;
-  const page = amount(sp.get("page"));
+  const page = amount(sp.get("page"), MAX_PAGE);
   if (page) f.page = page;
   return f;
 }

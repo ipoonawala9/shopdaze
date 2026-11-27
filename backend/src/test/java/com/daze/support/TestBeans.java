@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Deterministic stand-ins shared by all API tests (one Spring context). */
 @TestConfiguration(proxyBeanMethods = false)
@@ -29,8 +30,21 @@ public class TestBeans {
 
     @Bean
     @Primary
-    PwnedPasswordChecker fakePwnedChecker() {
-        return PWNED::contains;
+    FakePwnedChecker fakePwnedChecker() {
+        return new FakePwnedChecker();
+    }
+
+    /** Known-breached passwords from {@link #PWNED}; records whether it was called inside a DB transaction. */
+    public static final class FakePwnedChecker implements PwnedPasswordChecker {
+        public final AtomicInteger calls = new AtomicInteger();
+        public final AtomicInteger callsInTransaction = new AtomicInteger();
+
+        @Override
+        public boolean isPwned(String raw) {
+            calls.incrementAndGet();
+            if (TransactionSynchronizationManager.isActualTransactionActive()) callsInTransaction.incrementAndGet();
+            return PWNED.contains(raw);
+        }
     }
 
     @Bean
@@ -54,9 +68,14 @@ public class TestBeans {
     public static final class CountingPasswordEncoder implements PasswordEncoder {
         private final PasswordEncoder delegate;
         public final AtomicInteger calls = new AtomicInteger();
+        public final AtomicInteger callsInTransaction = new AtomicInteger();
 
         CountingPasswordEncoder(PasswordEncoder delegate) { this.delegate = delegate; }
-        @Override public String encode(CharSequence raw) { calls.incrementAndGet(); return delegate.encode(raw); }
-        @Override public boolean matches(CharSequence raw, String encoded) { calls.incrementAndGet(); return delegate.matches(raw, encoded); }
+        private void count() {
+            calls.incrementAndGet();
+            if (TransactionSynchronizationManager.isActualTransactionActive()) callsInTransaction.incrementAndGet();
+        }
+        @Override public String encode(CharSequence raw) { count(); return delegate.encode(raw); }
+        @Override public boolean matches(CharSequence raw, String encoded) { count(); return delegate.matches(raw, encoded); }
     }
 }

@@ -14,6 +14,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
 import org.springframework.context.event.EventListener;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,10 +40,12 @@ public class AccountEmailService {
     private final RateLimiter limiter;
     private final DazeProperties props;
     private final Clock clock;
+    private final TransactionTemplate tx;
+    private final JdbcClient jdbc;
 
     public AccountEmailService(UserRepository users, TokenService tokens, EmailSender email, EmailTemplates templates,
             PasswordPolicy passwordPolicy, PasswordEncoder encoder, SessionInvalidator sessions, RateLimiter limiter,
-            DazeProperties props, Clock clock) {
+            DazeProperties props, Clock clock, TransactionTemplate tx, JdbcClient jdbc) {
         this.users = users;
         this.tokens = tokens;
         this.email = email;
@@ -52,6 +56,8 @@ public class AccountEmailService {
         this.limiter = limiter;
         this.props = props;
         this.clock = clock;
+        this.tx = tx;
+        this.jdbc = jdbc;
     }
 
     @EventListener
@@ -91,15 +97,18 @@ public class AccountEmailService {
                 });
     }
 
-    @Transactional
+    /** Policy check and hashing happen first, outside any transaction; then one short write. */
     public void resetPassword(String token, String newPassword) {
         passwordPolicy.validate(newPassword); // before consuming, so a rejected password keeps the link usable
-        UUID userId = tokens.consume(token, AuthTokenType.RESET_PASSWORD);
-        User user = users.findById(userId).orElseThrow();
-        user.setPasswordHash(encoder.encode(newPassword));
-        user.recordSuccessfulLogin();
+        String hash = encoder.encode(newPassword);
+        UUID userId = tx.execute(status -> {
+            UUID id = tokens.consume(token, AuthTokenType.RESET_PASSWORD);
+            jdbc.sql("update users set password_hash = :hash, failed_login_count = 0, locked_until = null where id = :id")
+                    .param("hash", hash).param("id", id).update();
+            return id;
+        });
         sessions.invalidateAll(userId);
-        email.send(templates.passwordChanged(user.getEmail(), firstName(user)));
+        users.findById(userId).ifPresent(u -> email.send(templates.passwordChanged(u.getEmail(), firstName(u))));
     }
 
     private void sendVerification(User u) {

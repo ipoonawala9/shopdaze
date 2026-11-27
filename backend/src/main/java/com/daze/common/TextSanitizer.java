@@ -23,6 +23,18 @@ public final class TextSanitizer {
         return SPACES.matcher(s.strip()).replaceAll(" ");
     }
 
+    private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
+
+    /** Removes control characters (including NUL, which Postgres text can't store). */
+    public static String stripControl(String raw) {
+        return raw == null ? null : CONTROL.matcher(raw).replaceAll("");
+    }
+
+    /** Email as stored and compared: no control characters, trimmed, lowercase. */
+    public static String normaliseEmail(String raw) {
+        return raw == null ? null : stripControl(raw).strip().toLowerCase(java.util.Locale.ROOT);
+    }
+
     /** Cleans and checks length in code points; throws a 400 naming the field. */
     public static String cleanRequired(String raw, String field, int max) {
         String s = cleanName(raw);

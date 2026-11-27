@@ -47,4 +47,4 @@ daze:
     secret: ${PROXY_SECRET}
   frontend-url: ${FRONTEND_URL:http://localhost:3000}
   cookies:
-    secure: ${COOKIES_SECURE:false}
+    secure: ${COOKIES_SECURE:true}

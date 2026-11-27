@@ -13,7 +13,8 @@ abstract class CatalogTestSupport extends ApiTestSupport {
     @Autowired CatalogService catalog;
 
     protected ResultActions api(String path) throws Exception {
-        return mvc.perform(get(path).with(proxied(freshIp())));
+        // A URI (not a template string) so percent-escapes such as %00 reach the server as-is.
+        return mvc.perform(get(java.net.URI.create(path)).with(proxied(freshIp())));
     }
 
     protected void exec(String sql, Object... params) {

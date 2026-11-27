@@ -20,6 +20,7 @@ class AuthFlowTest extends ApiTestSupport {
 
     @Autowired MutableClock clock;
     @Autowired CountingPasswordEncoder encoder;
+    @Autowired com.daze.support.TestBeans.FakePwnedChecker pwned;
 
     @AfterEach
     void resetClock() {
@@ -48,7 +49,7 @@ class AuthFlowTest extends ApiTestSupport {
         String setCookie = client().post("/api/auth/signup", signupBody(uniqueEmail()))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getHeader("Set-Cookie");
-        assertThat(setCookie).startsWith("DAZE_SESSION=").contains("HttpOnly").contains("SameSite=Lax").contains("Path=/");
+        assertThat(setCookie).startsWith("DAZE_SESSION=").contains("HttpOnly").contains("SameSite=Lax").contains("Path=/").contains("Secure");
     }
 
     @Test
@@ -142,6 +143,27 @@ class AuthFlowTest extends ApiTestSupport {
         client().post("/api/auth/signup", Map.of("email", uniqueEmail(), "password", "Password12345", "fullName", "A"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("this password has appeared in a data breach — choose another"));
+    }
+
+    @Test
+    void nulBytesInEmailNeverError() throws Exception {
+        client().post("/api/auth/login", Map.of("email", "a\u0000@x.com", "password", "whatever-123"))
+                .andExpect(status().is4xxClientError());
+        client().post("/api/auth/forgot-password", Map.of("email", "b\u0000@x.com")).andExpect(status().is(org.hamcrest.Matchers.lessThan(500)));
+        client().post("/api/newsletter", Map.of("email", "c\u0000@x.com")).andExpect(status().is(org.hamcrest.Matchers.lessThan(500)));
+    }
+
+    @Test
+    void slowWorkRunsOutsideTransactions() throws Exception {
+        pwned.callsInTransaction.set(0);
+        encoder.callsInTransaction.set(0);
+        String email = uniqueEmail();
+        client().post("/api/auth/signup", signupBody(email)).andExpect(status().isCreated());
+        client().post("/api/auth/login", Map.of("email", email, "password", GOOD_PASSWORD)).andExpect(status().isOk());
+        client().post("/api/auth/login", Map.of("email", email, "password", "wrong-password-x")).andExpect(status().isUnauthorized());
+        assertThat(pwned.calls.get()).isPositive();
+        assertThat(pwned.callsInTransaction.get()).as("breach checks inside a DB transaction").isZero();
+        assertThat(encoder.callsInTransaction.get()).as("argon2 work inside a DB transaction").isZero();
     }
 
     @Test

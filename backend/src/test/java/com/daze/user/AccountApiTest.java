@@ -67,6 +67,7 @@ class AccountApiTest extends ApiTestSupport {
         TestClient c = client();
         String email = signup(c);
         c.post("/api/account/addresses", AddressOwnershipTest.address(false)).andExpect(status().isCreated());
+        c.post("/api/newsletter", Map.of("email", email)).andExpect(status().isAccepted());
         c.delete("/api/account", Map.of("password", PASSWORD)).andExpect(status().isNoContent());
 
         c.get("/api/account/me").andExpect(status().isUnauthorized());
@@ -79,6 +80,8 @@ class AccountApiTest extends ApiTestSupport {
         assertThat(row.get("phone")).isNull();
         assertThat(jdbc.sql("select count(*) from addresses where user_id = ?").param(row.get("id")).query(Long.class).single()).isZero();
         assertThat(jdbc.sql("select count(*) from users where email = ?").param(email).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from newsletter_subscribers where email = ?").param(email).query(Long.class).single()).isZero();
+        assertThat(jdbc.sql("select count(*) from auth_tokens where user_id = ?").param(row.get("id")).query(Long.class).single()).isZero();
     }
 
     @Test

@@ -72,19 +72,6 @@ public class User {
         return lockedUntil != null && lockedUntil.isAfter(now);
     }
 
-    /** Records a failed login; locks for {@code lockFor} after {@code maxFailures} in a row. */
-    public void recordFailedLogin(Instant now, int maxFailures, java.time.Duration lockFor) {
-        failedLoginCount++;
-        if (failedLoginCount >= maxFailures) {
-            lockedUntil = now.plus(lockFor);
-            failedLoginCount = 0;
-        }
-    }
-
-    public void recordSuccessfulLogin() {
-        failedLoginCount = 0;
-        lockedUntil = null;
-    }
 
     public UUID getId() { return id; }
     public String getEmail() { return email; }

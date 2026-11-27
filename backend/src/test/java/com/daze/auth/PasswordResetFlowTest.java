@@ -20,6 +20,8 @@ class PasswordResetFlowTest extends ApiTestSupport {
     static final String GENERIC = "if an account exists for that email, we've sent a reset link";
 
     @Autowired LoggingEmailSender emails;
+    @Autowired com.daze.support.TestBeans.CountingPasswordEncoder encoder;
+    @Autowired com.daze.support.TestBeans.FakePwnedChecker pwned;
 
     private String signup(TestClient c) throws Exception {
         String email = uniqueEmail();
@@ -65,6 +67,16 @@ class PasswordResetFlowTest extends ApiTestSupport {
         client().post("/api/auth/login", Map.of("email", email, "password", NEW)).andExpect(status().isOk());
         client().post("/api/auth/login", Map.of("email", email, "password", OLD)).andExpect(status().isUnauthorized());
         assertThat(Emails.latestTo(emails, email).orElseThrow().subject()).contains("password was changed");
+    }
+
+    @Test
+    void resetHashesOutsideTransactions() throws Exception {
+        String token = requestResetToken(signup(client()));
+        encoder.callsInTransaction.set(0);
+        pwned.callsInTransaction.set(0);
+        client().post("/api/auth/reset-password", Map.of("token", token, "password", NEW)).andExpect(status().isNoContent());
+        assertThat(encoder.callsInTransaction.get()).isZero();
+        assertThat(pwned.callsInTransaction.get()).isZero();
     }
 
     @Test

@@ -15,7 +15,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,15 +34,19 @@ public class AccountService {
     private final SessionInvalidator sessions;
     private final RateLimiter limiter;
     private final Clock clock;
+    private final TransactionTemplate tx;
+    private final JdbcClient jdbc;
 
     public AccountService(UserRepository users, AddressRepository addresses, PasswordEncoder encoder,
-            SessionInvalidator sessions, RateLimiter limiter, Clock clock) {
+            SessionInvalidator sessions, RateLimiter limiter, Clock clock, TransactionTemplate tx, JdbcClient jdbc) {
         this.users = users;
         this.addresses = addresses;
         this.encoder = encoder;
         this.sessions = sessions;
         this.limiter = limiter;
         this.clock = clock;
+        this.tx = tx;
+        this.jdbc = jdbc;
     }
 
     @Transactional
@@ -91,8 +97,11 @@ public class AccountService {
         addresses.delete(owned(userId, id));
     }
 
-    /** Anonymises the account; order records (Plan 2) stay for tax purposes but no longer identify the person. */
-    @Transactional
+    /**
+     * Anonymises the account and removes everything that identifies the person: addresses, pending
+     * email links and their newsletter subscription. Order records (Plan 2) stay for tax purposes.
+     * The password check runs before the transaction; the erase is one short write.
+     */
     public void deleteAccount(UUID userId, String password) {
         if (!limiter.tryConsume(userId.toString(), DELETE_ACCOUNT)) {
             throw new TooManyRequestsException();
@@ -102,13 +111,20 @@ public class AccountService {
             throw new UnauthorizedException("incorrect password");
         }
         sessions.invalidateAll(userId);
-        addresses.deleteAllForUser(userId);
-        user.setEmail("deleted-" + userId + "@deleted.invalid");
-        user.setFullName("Deleted user");
-        user.setPhone(null);
-        user.setPasswordHash(encoder.encode(UUID.randomUUID().toString()));
-        user.setStatus(UserStatus.DISABLED);
-        user.setDeletedAt(clock.instant());
+        String formerEmail = user.getEmail();
+        tx.executeWithoutResult(status -> {
+            addresses.deleteAllForUser(userId);
+            jdbc.sql("delete from auth_tokens where user_id = :id").param("id", userId).update();
+            jdbc.sql("delete from newsletter_subscribers where email = :email").param("email", formerEmail).update();
+            jdbc.sql("""
+                            update users set email = :email, full_name = 'Deleted user', phone = null,
+                                   password_hash = '!deleted', status = 'DISABLED', deleted_at = :now
+                            where id = :id""")
+                    .param("email", "deleted-" + userId + "@deleted.invalid")
+                    .param("now", java.sql.Timestamp.from(clock.instant()))
+                    .param("id", userId)
+                    .update();
+        });
     }
 
     private Address owned(UUID userId, UUID id) {

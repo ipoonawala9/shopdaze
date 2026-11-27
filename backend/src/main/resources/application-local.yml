@@ -7,5 +7,7 @@ logging:
   level:
     com.daze: DEBUG
 daze:
+  cookies:
+    secure: false  # plain http on localhost
   proxy:
     secret: local-dev-proxy-secret-change-me-0123456789

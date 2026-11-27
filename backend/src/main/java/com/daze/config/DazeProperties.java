@@ -21,7 +21,7 @@ public record DazeProperties(
     public record Proxy(@NotBlank @Size(min = 32) String secret) {}
 
     /** {@code secure=true} in production: TLS ends at Render's proxy, so the request itself looks plain HTTP. */
-    public record Cookies(@DefaultValue("false") boolean secure) {}
+    public record Cookies(@DefaultValue("true") boolean secure) {}
 
     /** {@code provider}: "log" (default, nothing leaves the server) or "smtp". */
     public record Email(@DefaultValue("log") String provider, @DefaultValue("hey.shopdaze@gmail.com") String from) {}

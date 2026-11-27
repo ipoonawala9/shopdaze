@@ -1,6 +1,7 @@
 package com.daze.catalog;
 
 import com.daze.common.BadRequestException;
+import com.daze.common.TextSanitizer;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -17,6 +18,7 @@ public record ProductQuery(
     private static final Pattern COLOUR = Pattern.compile("^[a-z-]{1,20}$");
 
     public ProductQuery {
+        q = TextSanitizer.stripControl(q);
         q = q == null || q.isBlank() ? null : truncate(q.strip());
         category = slugOrNull(category, "category");
         collection = slugOrNull(collection, "collection");

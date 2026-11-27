@@ -4,6 +4,7 @@ import com.daze.catalog.dto.Facets;
 import com.daze.catalog.dto.ProductCard;
 import com.daze.catalog.dto.ProductPage;
 import com.daze.catalog.dto.Suggestion;
+import com.daze.common.TextSanitizer;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -63,7 +64,7 @@ public class ProductSearchRepository {
     }
 
     public List<Suggestion> suggest(String rawQuery, int limit) {
-        String q = rawQuery == null ? "" : rawQuery.strip();
+        String q = rawQuery == null ? "" : TextSanitizer.stripControl(rawQuery).strip();
         if (q.codePointCount(0, q.length()) < 2) {
             return List.of();
         }

@@ -6,7 +6,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.sql.Timestamp;
 import java.time.Clock;
-import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -20,7 +19,7 @@ class NewsletterController {
 
     record SubscribeRequest(@NotBlank @Email @Size(max = 254) String email) {
         SubscribeRequest {
-            email = email == null ? null : email.strip().toLowerCase(Locale.ROOT);
+            email = com.daze.common.TextSanitizer.normaliseEmail(email);
         }
     }
 
