@@ -1,0 +1,34 @@
+{
+  "products": {
+    "avocado-set": ["edited-10.jpg", "edited-11.jpg", "edited-09.jpg", "edited-07.jpg", "edited-08.jpg", "edited-28.jpg"],
+    "cherry-berry-top": ["edited-21.jpg", "cherry-berry-feed-2.png", "cherry-berry-feed-3.png", "edited-20.jpg", "edited-23.jpg"],
+    "vanilla-latte-mini-dress": ["edited-12.jpg", "edited-13.jpg", "edited-14.jpg", "edited-16.jpg", "edited-17.jpg", "edited-15.jpg"],
+    "lemonade-set": ["edited-32.jpg", "edited-31.jpg", "edited-33.jpg", "edited-27.png"],
+    "pina-colada-pants": ["edited-22.jpg", "edited-23.jpg", "edited-19.jpg"],
+    "rosie-sip-mini-dress": ["edited-25.jpg", "edited-26.jpg", "edited-24.jpg", "edited-29.jpg"]
+  },
+  "lifestyle": {
+    "hero-1": "edited-05.jpg",
+    "hero-2": "edited-03.jpg",
+    "group-1": "edited-01.jpg",
+    "group-2": "edited-04.jpg",
+    "group-3": "edited-06.jpg",
+    "picnic": "edited-18.jpg",
+    "duo": "edited-34.jpg",
+    "cat-sets": "edited-10.jpg",
+    "cat-tops": "edited-21.jpg",
+    "cat-dresses": "edited-25.jpg",
+    "cat-bottoms": "edited-22.jpg",
+    "insta-1": "edited-02.jpg",
+    "insta-2": "edited-26.jpg",
+    "insta-3": "edited-18.jpg",
+    "insta-4": "edited-32.jpg",
+    "insta-5": "edited-14.jpg",
+    "insta-6": "edited-34.jpg"
+  },
+  "skipped": {
+    "img-9353.heic": "phone photo, sideways and low light — not shop quality",
+    "img-9355.heic": "phone photo, sideways — not shop quality",
+    "img-9357.heic": "phone photo of the green set — casual; kept out of the shop"
+  }
+}

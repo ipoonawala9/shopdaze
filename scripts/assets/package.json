@@ -1,0 +1,11 @@
+{
+  "name": "daze-assets",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "process": "node process.mjs raw ../../frontend/public"
+  },
+  "dependencies": {
+    "sharp": "0.35.5"
+  }
+}
