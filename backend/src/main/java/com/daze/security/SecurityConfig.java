@@ -23,7 +23,8 @@ public class SecurityConfig {
                 new RateLimitRule(HttpMethod.POST, "/api/auth/login", new RateLimitPolicy("login", 10, Duration.ofMinutes(15))),
                 new RateLimitRule(HttpMethod.POST, "/api/auth/signup", new RateLimitPolicy("signup", 5, Duration.ofHours(1))),
                 new RateLimitRule(HttpMethod.POST, "/api/auth/forgot-password", new RateLimitPolicy("forgot-ip", 5, Duration.ofHours(1))),
-                new RateLimitRule(HttpMethod.GET, "/api/search/suggest", new RateLimitPolicy("suggest", 30, Duration.ofMinutes(1))));
+                new RateLimitRule(HttpMethod.GET, "/api/search/suggest", new RateLimitPolicy("suggest", 30, Duration.ofMinutes(1))),
+                new RateLimitRule(HttpMethod.POST, "/api/newsletter", new RateLimitPolicy("newsletter", 5, Duration.ofHours(1))));
     }
 
     @Bean
