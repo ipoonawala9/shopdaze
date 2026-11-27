@@ -4,7 +4,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { ApiError, apiFetch } from "@/lib/api";
 import type { Me } from "@/lib/auth";
 
-type AuthState = { me: Me | null; loading: boolean; refresh: () => Promise<void>; logout: () => Promise<void> };
+type AuthState = { me: Me | null; loading: boolean; refresh: () => Promise<void>; logout: (redirectTo?: string) => Promise<void> };
 
 export const AuthContext = createContext<AuthState>({ me: null, loading: false, refresh: async () => {}, logout: async () => {} });
 
@@ -27,8 +27,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const logout = useCallback(async () => {
+  /** Ends the session. With a destination, does a full page load so no signed-in state survives in memory. */
+  const logout = useCallback(async (redirectTo?: string) => {
     await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    if (redirectTo) {
+      window.location.assign(redirectTo);
+      return;
+    }
     setMe(null);
   }, []);
 

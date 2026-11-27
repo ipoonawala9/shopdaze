@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { VerifyBanner } from "@/components/auth/VerifyBanner";
@@ -10,7 +9,6 @@ import type { Me } from "@/lib/auth";
 
 export function ProfileForm() {
   const { me, refresh, logout } = useAuth();
-  const router = useRouter();
   const [fullName, setFullName] = useState(me?.fullName ?? "");
   const [phone, setPhone] = useState(me?.phone ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +41,7 @@ export function ProfileForm() {
           {saved && <span role="status" className="text-sm text-pink-deep">saved</span>}
         </div>
       </form>
-      <button type="button" onClick={async () => { await logout(); router.push("/"); }} className="text-sm lowercase underline underline-offset-4">log out</button>
+      <button type="button" onClick={() => logout("/")} className="text-sm lowercase underline underline-offset-4">log out</button>
     </div>
   );
 }
