@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Allura, DM_Sans, Fredoka } from "next/font/google";
+import { AuthProvider } from "@/components/auth/AuthProvider";
 import { AnnouncementBar } from "@/components/layout/AnnouncementBar";
 import { CookieBanner } from "@/components/layout/CookieBanner";
 import { Footer } from "@/components/layout/Footer";
@@ -28,11 +29,13 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-cream">
           skip to content
         </a>
-        <AnnouncementBar />
-        <SiteChrome>
-          <main id="main">{children}</main>
-        </SiteChrome>
-        <Footer newsletter={<JoinTheClub />} />
+        <AuthProvider>
+          <AnnouncementBar />
+          <SiteChrome>
+            <main id="main">{children}</main>
+          </SiteChrome>
+          <Footer newsletter={<JoinTheClub />} />
+        </AuthProvider>
         <CookieBanner />
         <SmoothScroll />
       </body>
