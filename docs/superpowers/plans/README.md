@@ -1,0 +1,16 @@
+# Dazé build roadmap
+
+Spec: `docs/specs/2026-11-27-daze-store-design.md`
+
+The spec covers six subsystems. Each gets its own plan and ends in working,
+tested software. Plans are written one at a time, just before they're built,
+so each can use what the previous one actually produced.
+
+| # | Plan | Delivers | Status |
+|---|------|----------|--------|
+| 1 | Foundation & storefront | Repo, CI, Spring Boot skeleton, security baseline, customer accounts (signup, login, verify, forgot/reset), catalogue + search API with Collection 1 seeded, policy content, Next.js storefront (home, shop, categories, collections, product page, search, filter/sort), local cart drawer, account pages, cookie consent | `2026-11-27-plan-1-foundation-storefront.md` |
+| 2 | Checkout & payments | Server cart + merge, checkout flow, stock reservations, Razorpay orders/verification/webhooks, order lifecycle + expiry job, order emails, receipt PDF (GST-ready), order history | not yet written |
+| 3 | Shipping & exchanges | Delhivery serviceability, live Standard/Express rates, shipment creation, labels, pickup, tracking poll + webhook, tracking pages, shipping emails, exchange requests + ₹0 replacement orders | not yet written |
+| 4 | Admin dashboard | Admin auth with mandatory TOTP + recovery codes, secret admin path, step-up auth, audit log, products/variants/images (Cloudinary), orders, refunds, exchanges queue, customers, site content, settings, admin invites, overview metrics | not yet written |
+| 5 | Recommendations & ML | Event collection (consent-aware), content-based similarity, complete-the-look, co-occurrence, nightly ALS training + offline evaluation + guarded publish, personalised home row, recently viewed, admin model metrics | not yet written |
+| 6 | Hardening & launch | Strict CSP, dependency scanning, k6 memory check on Render, deploy (Render + Cloudflare/Vercel + Neon + email), README/runbook, pre-launch security review | not yet written |
