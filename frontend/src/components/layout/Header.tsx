@@ -1,15 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { BagIcon, MenuIcon, SearchIcon, UserIcon } from "@/components/ui/Icons";
-import { NAV } from "@/lib/site";
 import { Logo } from "./Logo";
 import { MobileMenu } from "./MobileMenu";
+import { NavLinks } from "./NavLinks";
 
 export function Header({ onSearch, onBag, bagCount = 0 }: { onSearch?: () => void; onBag?: () => void; bagCount?: number }) {
-  const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
@@ -30,22 +28,7 @@ export function Header({ onSearch, onBag, bagCount = 0 }: { onSearch?: () => voi
             <MenuIcon />
           </button>
           <nav aria-label="main" className="hidden lg:block">
-            <ul className="flex items-center gap-6 text-sm lowercase">
-              {NAV.map((item) => {
-                const active = item.href === "/shop" ? pathname === "/shop" : pathname.startsWith(item.href);
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      aria-current={active ? "page" : undefined}
-                      className={`relative py-1 transition-colors hover:text-pink-deep after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:origin-left after:bg-pink-deep after:transition-transform after:duration-300 ${active ? "text-pink-deep after:scale-x-100" : "after:scale-x-0 hover:after:scale-x-100"}`}
-                    >
-                      {item.label}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            <NavLinks />
           </nav>
         </div>
 

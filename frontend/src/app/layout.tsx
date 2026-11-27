@@ -5,6 +5,7 @@ import { CookieBanner } from "@/components/layout/CookieBanner";
 import { Footer } from "@/components/layout/Footer";
 import { SiteChrome } from "@/components/layout/SiteChrome";
 import { SmoothScroll } from "@/components/layout/SmoothScroll";
+import { JoinTheClub } from "@/components/home/JoinTheClub";
 import "./globals.css";
 
 const fredoka = Fredoka({ subsets: ["latin"], weight: ["500", "600"], variable: "--font-fredoka", display: "swap" });
@@ -31,7 +32,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <SiteChrome>
           <main id="main">{children}</main>
         </SiteChrome>
-        <Footer />
+        <Footer newsletter={<JoinTheClub />} />
         <CookieBanner />
         <SmoothScroll />
       </body>

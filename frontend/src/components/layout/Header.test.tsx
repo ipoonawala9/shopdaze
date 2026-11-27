@@ -1,8 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { Header } from "./Header";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: vi.fn() }) }));
+import { Header } from "./Header";
+
 
 describe("Header", () => {
   it("shows the lowercase navigation and the trademark mark", () => {

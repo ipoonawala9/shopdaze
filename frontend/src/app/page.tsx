@@ -1,7 +1,36 @@
+import { Suspense } from "react";
+import { AboutTeaser } from "@/components/home/AboutTeaser";
+import { CategoryTiles } from "@/components/home/CategoryTiles";
+import { Hero } from "@/components/home/Hero";
+import { InstagramTiles } from "@/components/home/InstagramTiles";
+import { JoinTheClub } from "@/components/home/JoinTheClub";
+import { TheDrop } from "@/components/home/TheDrop";
+import { Section } from "@/components/ui/Section";
+import { BlockSkeleton, GridSkeleton } from "@/components/ui/Skeletons";
+
 export default function Home() {
   return (
-    <section className="mx-auto max-w-7xl px-4 py-24 sm:px-6">
-      <h1 className="text-5xl lowercase">dazé</h1>
-    </section>
+    <>
+      <Hero />
+      <div className="space-y-24 pt-20 sm:space-y-32">
+        <Suspense fallback={<Section title="what's on the menu?"><GridSkeleton /></Section>}>
+          <TheDrop />
+        </Suspense>
+        <Section kicker="shop by category" title="find your favourite">
+          <Suspense fallback={<BlockSkeleton className="h-72" />}>
+            <CategoryTiles />
+          </Suspense>
+        </Section>
+        <Suspense fallback={<div className="mx-auto max-w-7xl px-4 sm:px-6"><BlockSkeleton className="h-[480px]" /></div>}>
+          <AboutTeaser />
+        </Suspense>
+        <InstagramTiles />
+        <section className="mx-auto max-w-3xl px-4 text-center sm:px-6">
+          <h2 className="text-3xl lowercase sm:text-4xl">join the club</h2>
+          <p className="mx-auto mt-3 max-w-md text-sm text-muted">first looks at new drops and little surprises. no spam, ever.</p>
+          <div className="mx-auto mt-6 max-w-md text-left"><JoinTheClub compact /></div>
+        </section>
+      </div>
+    </>
   );
 }
