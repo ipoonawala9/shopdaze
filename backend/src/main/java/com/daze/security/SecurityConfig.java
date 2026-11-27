@@ -1,7 +1,9 @@
 package com.daze.security;
 
 import com.daze.config.DazeProperties;
+import java.time.Duration;
 import java.util.List;
+import org.springframework.http.HttpMethod;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,7 +19,9 @@ public class SecurityConfig {
     /** Per-IP limits on sensitive routes. Tasks add their routes here. */
     @Bean
     List<RateLimitRule> rateLimitRules() {
-        return List.of();
+        return List.of(
+                new RateLimitRule(HttpMethod.POST, "/api/auth/login", new RateLimitPolicy("login", 10, Duration.ofMinutes(15))),
+                new RateLimitRule(HttpMethod.POST, "/api/auth/signup", new RateLimitPolicy("signup", 5, Duration.ofHours(1))));
     }
 
     @Bean

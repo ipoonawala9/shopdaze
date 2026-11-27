@@ -28,13 +28,6 @@ spring:
 server:
   port: ${PORT:8080}
   forward-headers-strategy: none
-  servlet:
-    session:
-      cookie:
-        name: DAZE_SESSION
-        http-only: true
-        same-site: lax
-        secure: ${COOKIES_SECURE:false}
   error:
     include-stacktrace: never
     include-message: never
@@ -53,3 +46,5 @@ daze:
   proxy:
     secret: ${PROXY_SECRET}
   frontend-url: ${FRONTEND_URL:http://localhost:3000}
+  cookies:
+    secure: ${COOKIES_SECURE:false}

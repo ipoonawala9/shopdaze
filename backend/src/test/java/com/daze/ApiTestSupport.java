@@ -1,6 +1,11 @@
 package com.daze;
 
+import com.daze.support.TestBeans;
+import com.daze.support.TestClient;
+import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
@@ -10,7 +15,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 /** Shared base for API integration tests: one Spring context, one Postgres container. */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import({TestcontainersConfiguration.class, TestEchoController.class})
+@Import({TestcontainersConfiguration.class, TestEchoController.class, TestBeans.class})
 public abstract class ApiTestSupport {
 
     public static final String PROXY_SECRET = "test-proxy-secret-0123456789abcdef0123456789";
@@ -18,6 +23,21 @@ public abstract class ApiTestSupport {
 
     @Autowired
     protected MockMvc mvc;
+
+    @Autowired
+    protected JsonMapper json;
+
+    @Autowired
+    protected JdbcClient jdbc;
+
+    /** A fresh browser-like client with its own IP and cookie jar. */
+    protected TestClient client() {
+        return new TestClient(mvc, json, freshIp());
+    }
+
+    protected static String uniqueEmail() {
+        return "user-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
+    }
 
     /** Marks the request as coming through the Next.js proxy with the given client IP. */
     protected static RequestPostProcessor proxied(String clientIp) {
