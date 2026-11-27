@@ -14,11 +14,15 @@ import org.springframework.validation.annotation.Validated;
 public record DazeProperties(
         @NotNull @Valid Proxy proxy,
         @NotBlank String frontendUrl,
-        @DefaultValue Cookies cookies) {
+        @DefaultValue Cookies cookies,
+        @DefaultValue Email email) {
 
     /** Shared secret the Next.js proxy sends on every API call. */
     public record Proxy(@NotBlank @Size(min = 32) String secret) {}
 
     /** {@code secure=true} in production: TLS ends at Render's proxy, so the request itself looks plain HTTP. */
     public record Cookies(@DefaultValue("false") boolean secure) {}
+
+    /** {@code provider}: "log" (default, nothing leaves the server) or "smtp". */
+    public record Email(@DefaultValue("log") String provider, @DefaultValue("hey.shopdaze@gmail.com") String from) {}
 }

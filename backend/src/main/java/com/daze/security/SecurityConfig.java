@@ -21,7 +21,8 @@ public class SecurityConfig {
     List<RateLimitRule> rateLimitRules() {
         return List.of(
                 new RateLimitRule(HttpMethod.POST, "/api/auth/login", new RateLimitPolicy("login", 10, Duration.ofMinutes(15))),
-                new RateLimitRule(HttpMethod.POST, "/api/auth/signup", new RateLimitPolicy("signup", 5, Duration.ofHours(1))));
+                new RateLimitRule(HttpMethod.POST, "/api/auth/signup", new RateLimitPolicy("signup", 5, Duration.ofHours(1))),
+                new RateLimitRule(HttpMethod.POST, "/api/auth/forgot-password", new RateLimitPolicy("forgot-ip", 5, Duration.ofHours(1))));
     }
 
     @Bean
@@ -41,7 +42,7 @@ public class SecurityConfig {
                         .referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
                 .exceptionHandling(e -> e.authenticationEntryPoint(jsonAuth).accessDeniedHandler(jsonAuth))
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers("/api/account/**").authenticated()
+                        .requestMatchers("/api/account/**", "/api/auth/resend-verification").authenticated()
                         .requestMatchers("/api/admin/**").denyAll()
                         .anyRequest().permitAll());
         return http.build();

@@ -1,0 +1,4 @@
+# End-to-end test profile: emails stay in memory and are readable via /api/test/emails/latest.
+daze:
+  email:
+    provider: log

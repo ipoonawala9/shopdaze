@@ -44,7 +44,7 @@ public class AuthService {
         if (users.existsByEmail(email)) {
             throw new ConflictException("an account with this email already exists");
         }
-        User user = users.save(new User(email, encoder.encode(password), name, clock.instant()));
+        User user = users.saveAndFlush(new User(email, encoder.encode(password), name, clock.instant())); // flushed: listeners write rows referencing it via JDBC
         events.publishEvent(new UserSignedUpEvent(user.getId()));
         return user;
     }
