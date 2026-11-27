@@ -1,0 +1,13 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: daze
+      POSTGRES_USER: daze
+      POSTGRES_PASSWORD: daze
+    ports:
+      - "5432:5432"
+    volumes:
+      - daze-pg:/var/lib/postgresql/data
+volumes:
+  daze-pg:

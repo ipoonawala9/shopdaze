@@ -1,2 +1,22 @@
+# build
+target/
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+# env & secrets
+.env
+.env.*
+!.env.example
+# assets scratch
+*.HEIC
+*.heic
+scripts/assets/raw/
+# tooling
 .superpowers/
 .DS_Store
+.idea/
+*.iml
+.vscode/
