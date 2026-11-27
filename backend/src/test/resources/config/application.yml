@@ -1,0 +1,4 @@
+daze:
+  proxy:
+    secret: test-proxy-secret-0123456789abcdef0123456789
+  frontend-url: http://localhost:3000

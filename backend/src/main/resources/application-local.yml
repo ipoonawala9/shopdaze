@@ -6,3 +6,6 @@ spring:
 logging:
   level:
     com.daze: DEBUG
+daze:
+  proxy:
+    secret: local-dev-proxy-secret-change-me-0123456789

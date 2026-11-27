@@ -1,0 +1,61 @@
+package com.daze.security;
+
+import com.daze.config.DazeProperties;
+import java.util.List;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
+
+@Configuration
+public class SecurityConfig {
+
+    /** Per-IP limits on sensitive routes. Tasks add their routes here. */
+    @Bean
+    List<RateLimitRule> rateLimitRules() {
+        return List.of();
+    }
+
+    @Bean
+    SecurityFilterChain apiSecurity(HttpSecurity http, JsonAuthEntryPoint jsonAuth) throws Exception {
+        http
+                .csrf(csrf -> csrf.spa().ignoringRequestMatchers("/api/webhooks/**"))
+                .sessionManagement(s -> s
+                        .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
+                        .sessionFixation(f -> f.changeSessionId()))
+                .formLogin(f -> f.disable())
+                .httpBasic(b -> b.disable())
+                .logout(l -> l.disable())
+                .requestCache(r -> r.disable())
+                .anonymous(a -> {})
+                .headers(h -> h
+                        .frameOptions(f -> f.deny())
+                        .referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
+                .exceptionHandling(e -> e.authenticationEntryPoint(jsonAuth).accessDeniedHandler(jsonAuth))
+                .authorizeHttpRequests(a -> a
+                        .requestMatchers("/api/account/**").authenticated()
+                        .requestMatchers("/api/admin/**").denyAll()
+                        .anyRequest().permitAll());
+        return http.build();
+    }
+
+    @Bean
+    FilterRegistrationBean<ProxySecretFilter> proxySecretFilter(DazeProperties props, ProblemWriter problems) {
+        FilterRegistrationBean<ProxySecretFilter> reg = new FilterRegistrationBean<>(new ProxySecretFilter(props, problems));
+        reg.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+        return reg;
+    }
+
+    @Bean
+    FilterRegistrationBean<RateLimitFilter> rateLimitFilter(List<RateLimitRule> rules, RateLimiter limiter,
+            ClientIpResolver ipResolver, ProblemWriter problems) {
+        FilterRegistrationBean<RateLimitFilter> reg =
+                new FilterRegistrationBean<>(new RateLimitFilter(rules, limiter, ipResolver, problems));
+        reg.setOrder(Ordered.HIGHEST_PRECEDENCE + 20);
+        return reg;
+    }
+}
