@@ -31,6 +31,14 @@ public final class Checkouts {
         return new Placed(node.get("orderNumber").asString(), node.get("razorpayOrderId").asString(), node.get("amount").asLong());
     }
 
+    /** Completes payment the way the browser does after Razorpay succeeds (signed with the test key secret). */
+    public static void pay(TestClient c, Placed placed) throws Exception {
+        String paymentId = "pay_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
+        String signature = com.daze.payment.RazorpaySignatures.sign(placed.razorpayOrderId() + "|" + paymentId, "test_key_secret");
+        c.post("/api/account/checkout/" + placed.number() + "/verify", Map.of("razorpayOrderId", placed.razorpayOrderId(),
+                "razorpayPaymentId", paymentId, "razorpaySignature", signature)).andExpect(status().isOk());
+    }
+
     public static String email(TestClient c, JsonMapper json) throws Exception {
         return json.readTree(c.get("/api/account/me").andReturn().getResponse().getContentAsString()).get("email").asString();
     }
