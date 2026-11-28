@@ -109,6 +109,16 @@ class OrderApiTest extends ApiTestSupport {
     }
 
     @Test
+    void refundedOrderHasNoReceipt() throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, "vanilla-latte-mini-dress", "M", 1);
+        Checkouts.pay(c, placed);
+        jdbc.sql("update orders set status = 'REFUNDED' where number = ?").param(placed.number()).update();
+        c.get("/api/account/orders/" + placed.number()).andExpect(jsonPath("$.receiptAvailable").value(false));
+        c.get("/api/account/orders/" + placed.number() + "/receipt.pdf").andExpect(status().isNotFound());
+    }
+
+    @Test
     void receiptNotAvailableWhilePending404() throws Exception {
         TestClient c = verified();
         var placed = Checkouts.place(c, json, "vanilla-latte-mini-dress", "XS", 1);

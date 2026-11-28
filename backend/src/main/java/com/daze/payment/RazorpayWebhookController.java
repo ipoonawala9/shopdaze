@@ -63,6 +63,17 @@ class RazorpayWebhookController {
         }
 
         JsonNode payment = root.path("payload").path("payment").path("entity");
+        try {
+            handle(event, payment);
+        } catch (RefundPendingException e) {
+            log.warn("{}; answering 500 so Razorpay redelivers", e.getMessage());
+            return ResponseEntity.internalServerError().build();
+        }
+        jdbc.sql("update webhook_events set processed_at = now() where event_id = :id").param("id", eventId).update();
+        return ResponseEntity.ok().build();
+    }
+
+    private void handle(String event, JsonNode payment) {
         switch (event) {
             case "payment.captured", "order.paid" -> {
                 Optional<UUID> order = payments.orderIdForRazorpayOrder(payment.path("order_id").asString(""));
@@ -76,8 +87,6 @@ class RazorpayWebhookController {
                     .ifPresent(order -> payments.recordFailed(order, payment.path("id").asString(), payment.path("amount").asLong()));
             default -> { /* events we don't act on */ }
         }
-        jdbc.sql("update webhook_events set processed_at = now() where event_id = :id").param("id", eventId).update();
-        return ResponseEntity.ok().build();
     }
 
     private static String sha256(byte[] body) {

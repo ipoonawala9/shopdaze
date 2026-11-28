@@ -49,7 +49,7 @@ public class CartService {
         List<CartLineView> lines = jdbc.sql("""
                         select p.slug, p.name, v.size, p.sale_price_paise, p.mrp_paise, p.status, ci.qty,
                                (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1) as image,
-                               """ + Availability.of("v") + """
+                               """ + Availability.forShopper("v") + """
                          as available
                         from carts c join cart_items ci on ci.cart_id = c.id
                         join product_variants v on v.id = ci.variant_id join products p on p.id = v.product_id
@@ -79,7 +79,7 @@ public class CartService {
         Map<String, Integer> wanted = new LinkedHashMap<>();
         for (CartLineInput in : items) {
             if (in.slug() != null && in.slug().matches("^[a-z0-9-]{1,60}$") && SIZES.contains(in.size())) {
-                wanted.merge(in.slug() + "|" + in.size(), in.qty(), Integer::sum);
+                wanted.merge(in.slug() + "|" + in.size(), Math.min(in.qty(), MAX_PER_LINE), (a, b) -> Math.min(MAX_PER_LINE, a + b));
             }
         }
         Map<String, UUID> variants = resolve(wanted.keySet());
@@ -114,7 +114,7 @@ public class CartService {
         List<String> slugs = new ArrayList<>();
         keys.forEach(k -> slugs.add(k.substring(0, k.indexOf('|'))));
         Map<String, UUID> out = new HashMap<>();
-        jdbc.sql("select p.slug, v.size, v.id from product_variants v join products p on p.id = v.product_id where p.slug in (:slugs)")
+        jdbc.sql("select p.slug, v.size, v.id from product_variants v join products p on p.id = v.product_id where p.slug in (:slugs) and p.status <> 'DRAFT'")
                 .param("slugs", slugs)
                 .query((rs, i) -> out.put(rs.getString("slug") + "|" + rs.getString("size"), rs.getObject("id", UUID.class)))
                 .list();

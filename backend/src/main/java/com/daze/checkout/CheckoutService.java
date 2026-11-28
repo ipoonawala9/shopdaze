@@ -54,7 +54,7 @@ public class CheckoutService {
     private static final RateLimitPolicy PLACE = new RateLimitPolicy("checkout", 10, Duration.ofHours(1));
 
     private record OrderRow(UUID id, String number, String status, long total, String razorpayOrderId, Instant expiresAt,
-            String phone) {}
+            String phone, String fingerprint) {}
 
     private final CartService carts;
     private final AccountService accounts;
@@ -104,19 +104,20 @@ public class CheckoutService {
     }
 
     public CheckoutSession placeOrder(UUID userId, PlaceOrderRequest req) {
-        if (!limiter.tryConsume(userId.toString(), PLACE)) {
-            throw new TooManyRequestsException();
-        }
         User user = users.findById(userId).orElseThrow(UnauthorizedException::new);
         if (user.getEmailVerifiedAt() == null) {
             throw new ForbiddenException("please confirm your email before paying");
         }
+        CartView cart = carts.get(userId);
+        String fingerprint = fingerprint(cart, req);
         Optional<OrderRow> existing = findByKey(userId, req.idempotencyKey());
         if (existing.isPresent()) {
-            return resume(existing.get(), user);
+            return retry(existing.get(), fingerprint, user);
         }
-
-        CartView cart = carts.get(userId);
+        // Retries of the same attempt (above) don't count; only genuinely new orders do.
+        if (!limiter.tryConsume(userId.toString(), PLACE)) {
+            throw new TooManyRequestsException();
+        }
         if (cart.lines().isEmpty()) {
             throw new BadRequestException("your bag is empty");
         }
@@ -134,10 +135,22 @@ public class CheckoutService {
         String finalPackagingName = packagingName;
         UUID orderId;
         try {
-            orderId = tx.execute(status -> insertOrder(user, req, address, finalPackagingName, shippingFee, now));
+            orderId = tx.execute(status -> {
+                // Lock the bag so it can't change under us, then make sure it's still what was checked above.
+                jdbc.sql("select id from carts where user_id = :user for update").param("user", user.getId()).query(UUID.class).list();
+                CartView locked = carts.get(user.getId());
+                if (!locked.checkoutReady()) {
+                    throw new CartProblemException(locked);
+                }
+                if (!fingerprint(locked, req).equals(fingerprint)) {
+                    throw new CheckoutChangedException();
+                }
+                cancelOtherPendingOrders(user.getId());
+                return insertOrder(user, req, address, finalPackagingName, shippingFee, now, fingerprint);
+            });
         } catch (DuplicateKeyException e) {
             // A concurrent request with the same idempotency key won the insert; return its order.
-            return resume(findByKey(userId, req.idempotencyKey()).orElseThrow(), user);
+            return retry(findByKey(userId, req.idempotencyKey()).orElseThrow(), fingerprint, user);
         }
         return attachRazorpay(load(orderId), user);
     }
@@ -150,14 +163,75 @@ public class CheckoutService {
         return resume(order, user);
     }
 
+    /** Same key again: same contents resumes the order; changed contents cancel it; paid orders are never "expired". */
+    private CheckoutSession retry(OrderRow order, String fingerprint, User user) {
+        if (isSettled(order)) {
+            throw new AlreadyPaidException(order.number(), order.status());
+        }
+        boolean live = "PENDING_PAYMENT".equals(order.status()) && order.expiresAt().isAfter(clock.instant());
+        if (live && !fingerprint.equals(order.fingerprint())) {
+            cancel(order.id());
+            throw new CheckoutChangedException();
+        }
+        return resume(order, user);
+    }
+
     private CheckoutSession resume(OrderRow order, User user) {
+        if (isSettled(order)) {
+            throw new AlreadyPaidException(order.number(), order.status());
+        }
         if (!"PENDING_PAYMENT".equals(order.status()) || !order.expiresAt().isAfter(clock.instant())) {
             throw new GoneException("this checkout has expired — your bag is still saved");
         }
         return attachRazorpay(order, user);
     }
 
-    private UUID insertOrder(User user, PlaceOrderRequest req, AddressDto a, String packagingName, long shippingFee, Instant now) {
+    private static boolean isSettled(OrderRow order) {
+        return "PAID".equals(order.status()) || "REFUNDED".equals(order.status()) || "NEEDS_ATTENTION".equals(order.status());
+    }
+
+    private void cancel(UUID orderId) {
+        tx.executeWithoutResult(status -> {
+            inventory.release(orderId);
+            jdbc.sql("update orders set status = 'CANCELLED', updated_at = now() where id = :id and status = 'PENDING_PAYMENT'")
+                    .param("id", orderId).update();
+        });
+    }
+
+    /** A shopper has one open checkout at a time: a new one frees the holds of any earlier unpaid attempt. */
+    private void cancelOtherPendingOrders(UUID userId) {
+        jdbc.sql("select id from orders where user_id = :user and status = 'PENDING_PAYMENT' for update")
+                .param("user", userId).query(UUID.class).list()
+                .forEach(id -> {
+                    inventory.release(id);
+                    jdbc.sql("update orders set status = 'CANCELLED', updated_at = now() where id = :id").param("id", id).update();
+                });
+    }
+
+    /** What this attempt would buy: priced lines, destination, delivery method and packaging name. */
+    private static String fingerprint(CartView cart, PlaceOrderRequest req) {
+        StringBuilder sb = new StringBuilder();
+        cart.lines().stream()
+                .map(l -> l.slug() + "|" + l.size() + "|" + l.qty() + "|" + l.unitPrice())
+                .sorted().forEach(s -> sb.append(s).append(';'));
+        if (req.addressId() != null) {
+            sb.append("addr:").append(req.addressId());
+        } else if (req.address() != null) {
+            var a = req.address();
+            sb.append("new:").append(a.name()).append('|').append(a.phone()).append('|').append(a.line1()).append('|')
+                    .append(a.line2()).append('|').append(a.city()).append('|').append(a.state()).append('|').append(a.pincode());
+        }
+        sb.append("|method:").append(req.shippingMethod()).append("|pack:").append(TextSanitizer.cleanName(req.packagingName()));
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private UUID insertOrder(User user, PlaceOrderRequest req, AddressDto a, String packagingName, long shippingFee, Instant now,
+            String fingerprint) {
         long subtotal = jdbc.sql("""
                         select coalesce(sum(p.sale_price_paise * ci.qty), 0) from carts c join cart_items ci on ci.cart_id = c.id
                         join product_variants v on v.id = ci.variant_id join products p on p.id = v.product_id where c.user_id = :user""")
@@ -165,9 +239,9 @@ public class CheckoutService {
         UUID orderId = jdbc.sql("""
                         insert into orders (number, user_id, status, subtotal_paise, shipping_paise, total_paise, shipping_method,
                           packaging_name, contact_email, ship_name, ship_phone, ship_line1, ship_line2, ship_city, ship_state,
-                          ship_pincode, idempotency_key, expires_at, created_at, updated_at)
+                          ship_pincode, idempotency_key, expires_at, created_at, updated_at, checkout_fingerprint)
                         values (:number, :user, 'PENDING_PAYMENT', :subtotal, :shipping, :total, :method, :packaging, :email,
-                          :name, :phone, :line1, :line2, :city, :state, :pincode, :key, :expires, :now, :now)
+                          :name, :phone, :line1, :line2, :city, :state, :pincode, :key, :expires, :now, :now, :fingerprint)
                         returning id""")
                 .param("number", numbers.next()).param("user", user.getId())
                 .param("subtotal", subtotal).param("shipping", shippingFee).param("total", subtotal + shippingFee)
@@ -175,6 +249,7 @@ public class CheckoutService {
                 .param("name", a.name()).param("phone", a.phone()).param("line1", a.line1()).param("line2", a.line2())
                 .param("city", a.city()).param("state", a.state()).param("pincode", a.pincode())
                 .param("key", req.idempotencyKey()).param("expires", Timestamp.from(now.plus(HOLD))).param("now", Timestamp.from(now))
+                .param("fingerprint", fingerprint)
                 .query(UUID.class).single();
         jdbc.sql("""
                         insert into order_items (order_id, product_id, variant_id, product_name, slug, size, image_url,
@@ -247,7 +322,7 @@ public class CheckoutService {
     }
 
     private static final String SELECT_ORDER =
-            "select o.id, o.number, o.status, o.total_paise, o.razorpay_order_id, o.expires_at, o.ship_phone from orders o";
+            "select o.id, o.number, o.status, o.total_paise, o.razorpay_order_id, o.expires_at, o.ship_phone, o.checkout_fingerprint from orders o";
 
     private Optional<OrderRow> findByKey(UUID userId, UUID key) {
         return jdbc.sql(SELECT_ORDER + " where o.user_id = :user and o.idempotency_key = :key")
@@ -261,6 +336,6 @@ public class CheckoutService {
     private OrderRow row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
         return new OrderRow(rs.getObject("id", UUID.class), rs.getString("number"), rs.getString("status"),
                 rs.getLong("total_paise"), rs.getString("razorpay_order_id"), rs.getTimestamp("expires_at").toInstant(),
-                rs.getString("ship_phone"));
+                rs.getString("ship_phone"), rs.getString("checkout_fingerprint"));
     }
 }

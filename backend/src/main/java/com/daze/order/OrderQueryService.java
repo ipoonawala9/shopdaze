@@ -64,7 +64,7 @@ public class OrderQueryService {
                             rs.getString("shipping_method"), rs.getString("packaging_name"),
                             new OrderDetail.Address(rs.getString("ship_name"), rs.getString("ship_phone"), rs.getString("ship_line1"),
                                     rs.getString("ship_line2"), rs.getString("ship_city"), rs.getString("ship_state"), rs.getString("ship_pincode")),
-                            "PAID".equals(status) || "REFUNDED".equals(status),
+                            "PAID".equals(status), // a refunded order gets no receipt: it would look like proof of payment
                             "PENDING_PAYMENT".equals(status) && expires.isAfter(clock.instant()),
                             rs.getString("razorpay_payment_id")));
                 })

@@ -16,6 +16,8 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 describe("PayButton", () => {
   beforeEach(() => {
+    launchPayment.mockReset();
+    push.mockReset();
     document.cookie = "XSRF-TOKEN=t; path=/";
     sessionStorage.clear();
     useCart.getState().clear();
@@ -38,7 +40,45 @@ describe("PayButton", () => {
     expect(checkoutCalls).toHaveLength(1);
     expect(JSON.parse(checkoutCalls[0][1].body).idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
     expect(useCart.getState().items).toEqual([]);
-    expect(sessionStorage.getItem("daze_checkout_key")).toBeNull();
+    expect(sessionStorage.getItem("daze_checkout_attempt")).toBeNull();
+  });
+
+  it("starts a fresh attempt when the delivery details change after closing Razorpay", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json(200, session));
+    vi.stubGlobal("fetch", fetchMock);
+    launchPayment.mockRejectedValue(new PaymentDismissed());
+    let method: "STANDARD" | "EXPRESS" = "STANDARD";
+    render(<PayButton total={264700} payload={() => ({ addressId: "a1", shippingMethod: method, packagingName: "Riya" })} disabled={false} onCartProblem={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "pay ₹2,647" }));
+    await screen.findByText(/holding your sizes/);
+    method = "EXPRESS";
+    await userEvent.click(screen.getByRole("button", { name: "pay ₹2,647" }));
+    await vi.waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => u === "/api/account/checkout")).toHaveLength(2));
+    const keys = fetchMock.mock.calls.filter(([u]) => u === "/api/account/checkout").map(([, init]) => JSON.parse(init.body).idempotencyKey);
+    expect(keys[0]).not.toEqual(keys[1]);
+  });
+
+  it("retries once with a fresh key when the server says the checkout changed", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(json(409, { detail: "changed", code: "CHECKOUT_CHANGED" }))
+      .mockResolvedValue(json(200, session));
+    vi.stubGlobal("fetch", fetchMock);
+    launchPayment.mockRejectedValue(new PaymentDismissed());
+    render(<PayButton total={264700} payload={payload} disabled={false} onCartProblem={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "pay ₹2,647" }));
+    await vi.waitFor(() => expect(launchPayment).toHaveBeenCalled());
+    const keys = fetchMock.mock.calls.filter(([u]) => u === "/api/account/checkout").map(([, init]) => JSON.parse(init.body).idempotencyKey);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).not.toEqual(keys[1]);
+  });
+
+  it("sends the shopper to their order instead of charging again when it's already paid", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(json(409, { detail: "this order is already paid", code: "ALREADY_PAID", orderNumber: "DZ-10001", status: "PAID" })));
+    render(<PayButton total={264700} payload={payload} disabled={false} onCartProblem={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "pay ₹2,647" }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/orders/DZ-10001"));
+    expect(launchPayment).not.toHaveBeenCalled();
+    expect(useCart.getState().items).toEqual([]);
   });
 
   it("keeps the order and explains the hold when the shopper closes Razorpay", async () => {
@@ -47,7 +87,7 @@ describe("PayButton", () => {
     render(<PayButton total={264700} payload={payload} disabled={false} onCartProblem={() => {}} />);
     await userEvent.click(screen.getByRole("button", { name: "pay ₹2,647" }));
     expect(await screen.findByText(/we're holding your sizes for 15 minutes/)).toBeInTheDocument();
-    expect(sessionStorage.getItem("daze_checkout_key")).not.toBeNull();
+    expect(sessionStorage.getItem("daze_checkout_attempt")).not.toBeNull();
     expect(useCart.getState().items).toHaveLength(1);
   });
 });

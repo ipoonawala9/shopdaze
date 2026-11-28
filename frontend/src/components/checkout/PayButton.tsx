@@ -8,16 +8,22 @@ import { formatPaise } from "@/lib/format";
 import type { CartView, CheckoutSession, PaymentConfirmation, PlaceOrderPayload } from "@/lib/orders";
 import { PaymentDismissed, PaymentFailed, launchPayment } from "@/lib/payments";
 
-const KEY = "daze_checkout_key";
+const KEY = "daze_checkout_attempt";
 
-/** One key per checkout attempt, kept across reloads and double clicks so the server returns the same order. */
-function attemptKey(): string {
+/**
+ * One idempotency key per checkout attempt, tied to what's being bought. A reload or double click reuses
+ * it (same order); changing the bag, address, delivery or packaging name starts a fresh attempt.
+ */
+function attemptKey(fingerprint: string): string {
   try {
-    const existing = sessionStorage.getItem(KEY);
-    if (existing) return existing;
-    const fresh = crypto.randomUUID();
-    sessionStorage.setItem(KEY, fresh);
-    return fresh;
+    const raw = sessionStorage.getItem(KEY);
+    if (raw) {
+      const saved = JSON.parse(raw) as { fp?: string; key?: string };
+      if (saved.fp === fingerprint && saved.key) return saved.key;
+    }
+    const key = crypto.randomUUID();
+    sessionStorage.setItem(KEY, JSON.stringify({ fp: fingerprint, key }));
+    return key;
   } catch {
     return crypto.randomUUID();
   }
@@ -30,6 +36,8 @@ function forgetKey() {
     /* storage blocked */
   }
 }
+
+const code = (e: unknown) => (e instanceof ApiError ? (e.body?.code as string | undefined) : undefined);
 
 export function PayButton({ total, payload, disabled, disabledLabel, onCartProblem }: {
   total: number; payload(): PlaceOrderPayload | null; disabled: boolean; disabledLabel?: string; onCartProblem(cart: CartView | null): void;
@@ -48,10 +56,27 @@ export function PayButton({ total, payload, disabled, disabledLabel, onCartProbl
     setWorking(true);
     setNotice(null);
     try {
+      const fingerprint = JSON.stringify({ body, bag: useCart.getState().items.map((i) => [i.slug, i.size, i.qty]) });
+      const place = () => apiFetch<CheckoutSession>("/api/account/checkout", { json: { ...body, idempotencyKey: attemptKey(fingerprint) } });
       let session: CheckoutSession;
       try {
-        session = await apiFetch<CheckoutSession>("/api/account/checkout", { json: { ...body, idempotencyKey: attemptKey() } });
+        try {
+          session = await place();
+        } catch (e) {
+          if (code(e) !== "CHECKOUT_CHANGED") throw e;
+          forgetKey(); // the server cancelled the outdated attempt; start a fresh one once
+          session = await place();
+        }
       } catch (e) {
+        if (code(e) === "ALREADY_PAID") {
+          // Paid already (e.g. the confirmation was lost on the way back): show the order, never charge again.
+          paid.current = true;
+          setDone(true);
+          useCart.getState().clear();
+          forgetKey();
+          router.push(`/orders/${(e as ApiError).body?.orderNumber as string}`);
+          return;
+        }
         if (e instanceof ApiError && e.status === 409) {
           onCartProblem((e.body?.cart as CartView | undefined) ?? null);
           setNotice(e.detail);

@@ -100,6 +100,21 @@ class CartApiTest extends ApiTestSupport {
     }
 
     @Test
+    void draftProductsCannotBeAddedOrSeen() throws Exception {
+        jdbc.sql("update products set status = 'DRAFT' where slug = 'rosie-sip-mini-dress'").update();
+        signedIn().put("/api/account/cart", bag(line("rosie-sip-mini-dress", "M", 1), line("avocado-set", "M", 1)))
+                .andExpect(jsonPath("$.lines.length()").value(1))
+                .andExpect(jsonPath("$.lines[0].slug").value("avocado-set"));
+    }
+
+    @Test
+    void hugeQuantitiesAreCappedNotOverflowed() throws Exception {
+        signedIn().put("/api/account/cart", bag(line("avocado-set", "M", Integer.MAX_VALUE), line("avocado-set", "M", Integer.MAX_VALUE)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lines[0].qty").value(5));
+    }
+
+    @Test
     void tooManyLines400() throws Exception {
         List<Object> lines = new ArrayList<>();
         String[] slugs = {"avocado-set", "cherry-berry-top", "vanilla-latte-mini-dress", "lemonade-set", "pina-colada-pants", "rosie-sip-mini-dress"};

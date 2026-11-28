@@ -128,6 +128,49 @@ class PaymentFlowTest extends PaymentTestSupport {
     }
 
     @Test
+    void failedRefundIsRetriedByTheNextWebhookDelivery() throws Exception {
+        jdbc.sql("update product_variants set stock = 1 where id = ?").param(variant(jdbc, "vanilla-latte-mini-dress", "XS")).update();
+        TestClient late = verified();
+        var placed = Checkouts.place(late, json, "vanilla-latte-mini-dress", "XS", 1);
+        clock.advance(Duration.ofMinutes(16));
+        Checkouts.place(verified(), json, "vanilla-latte-mini-dress", "XS", 1);
+        String pay = newPaymentId();
+        String body = paymentEvent("payment.captured", pay, placed.razorpayOrderId(), placed.amount());
+        razorpay.failNext.set(true);
+        webhook(body, "evt_" + pay).andExpect(status().isInternalServerError());
+        assertThat(orderStatus(placed.number())).isEqualTo("NEEDS_ATTENTION");
+        assertThat(jdbc.sql("select status from refunds where razorpay_payment_id = ?").param(pay).query(String.class).single()).isEqualTo("PENDING");
+        webhook(body, "evt_" + pay).andExpect(status().isOk()); // Razorpay redelivers
+        assertThat(orderStatus(placed.number())).isEqualTo("REFUNDED");
+        assertThat(jdbc.sql("select status from refunds where razorpay_payment_id = ?").param(pay).query(String.class).single()).isEqualTo("SUCCEEDED");
+        assertThat(emails.count(Checkouts.email(late, json), "refunded")).isEqualTo(1);
+    }
+
+    @Test
+    void duplicatePaymentIsRefundedExactlyOnce() throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, "lemonade-set", "L", 1);
+        Checkouts.pay(c, placed);
+        String second = newPaymentId();
+        int before = razorpay.refundedPayments.size();
+        webhook(paymentEvent("payment.captured", second, placed.razorpayOrderId(), placed.amount()), "evt_cap_" + second).andExpect(status().isOk());
+        webhook(paymentEvent("order.paid", second, placed.razorpayOrderId(), placed.amount()), "evt_paid_" + second).andExpect(status().isOk());
+        assertThat(razorpay.refundedPayments.size() - before).isEqualTo(1);
+        assertThat(orderStatus(placed.number())).isEqualTo("PAID");
+    }
+
+    @Test
+    void paymentOnlyRemovesTheOrderedItemsFromTheBag() throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, "pina-colada-pants", "M", 1);
+        c.put("/api/account/cart", Map.of("items", List.of(Map.of("slug", "pina-colada-pants", "size", "M", "qty", 1),
+                Map.of("slug", "cherry-berry-top", "size", "XS", "qty", 1)))).andExpect(status().isOk());
+        String pay = newPaymentId();
+        webhook(paymentEvent("payment.captured", pay, placed.razorpayOrderId(), placed.amount()), "evt_" + pay).andExpect(status().isOk());
+        c.get("/api/account/cart").andExpect(jsonPath("$.lines.length()").value(1)).andExpect(jsonPath("$.lines[0].slug").value("cherry-berry-top"));
+    }
+
+    @Test
     void amountMismatchNeedsAttention() throws Exception {
         TestClient c = verified();
         var placed = Checkouts.place(c, json, "cherry-berry-top", "M", 1);
@@ -149,6 +192,7 @@ class PaymentFlowTest extends PaymentTestSupport {
         String pay = newPaymentId();
         verify(late, placed.number(), placed.razorpayOrderId(), pay).andExpect(status().isOk());
         assertThat(orderStatus(placed.number())).isEqualTo("NEEDS_ATTENTION");
-        assertThat(jdbc.sql("select count(*) from refunds where razorpay_payment_id = ?").param(pay).query(Long.class).single()).isZero();
+        // The refund is owed and recorded as PENDING, so the next delivery retries it.
+        assertThat(jdbc.sql("select status from refunds where razorpay_payment_id = ?").param(pay).query(String.class).single()).isEqualTo("PENDING");
     }
 }

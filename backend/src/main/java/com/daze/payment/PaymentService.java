@@ -30,6 +30,7 @@ public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
     static final String SOLD_OUT_REASON = "the size sold out before your payment completed";
+    static final String DUPLICATE_REASON = "duplicate payment for an order that was already paid";
 
     private record OrderRow(UUID id, String number, String status, long total, String paymentId, UUID userId, String razorpayOrderId) {}
 
@@ -91,7 +92,11 @@ public class PaymentService {
             orderEmails.sendConfirmed(orderId);
         }
         if (d.refundPaymentId() != null) {
-            refund(orderId, d.refundPaymentId(), d.refundAmount(), d.refundReason(), d.refundClosesOrder());
+            boolean done = refund(orderId, d.refundPaymentId(), d.refundAmount(), d.refundReason(), d.refundClosesOrder());
+            if (!done && source == Source.WEBHOOK) {
+                // Leave the event unprocessed: Razorpay redelivers it and the PENDING refund is retried.
+                throw new RefundPendingException(numberOf(orderId));
+            }
         }
         return d.result();
     }
@@ -111,12 +116,15 @@ public class PaymentService {
                 return Decision.of(ConfirmResult.ALREADY_PAID);
             }
             log.warn("second payment received for paid order {}; refunding it", order.number());
-            return new Decision(ConfirmResult.REFUNDED, false, paymentId, amountPaise != null ? amountPaise : order.total(),
-                    "duplicate payment for an order that was already paid", false);
+            return refundDue(orderId, paymentId, amountPaise != null ? amountPaise : order.total(), DUPLICATE_REASON, ConfirmResult.REFUNDED);
         }
         if ("REFUNDED".equals(order.status()) || "NEEDS_ATTENTION".equals(order.status())) {
             upsertPayment(orderId, paymentId, amountPaise, captured, source);
-            return Decision.of("REFUNDED".equals(order.status()) ? ConfirmResult.REFUNDED : ConfirmResult.NEEDS_ATTENTION);
+            ConfirmResult current = "REFUNDED".equals(order.status()) ? ConfirmResult.REFUNDED : ConfirmResult.NEEDS_ATTENTION;
+            // A redelivery is our chance to retry a refund that failed earlier.
+            return pendingRefund(paymentId)
+                    .map(r -> new Decision(current, false, paymentId, r.amount(), r.reason(), SOLD_OUT_REASON.equals(r.reason())))
+                    .orElse(Decision.of(current));
         }
         if (amountPaise != null && amountPaise != order.total()) {
             log.error("payment amount mismatch on order {}: captured {} vs total {}", order.number(), amountPaise, order.total());
@@ -136,39 +144,71 @@ public class PaymentService {
                             from (select product_id, sum(qty) as qty from order_items where order_id = :id group by product_id) i
                             where p.id = i.product_id""")
                     .param("id", orderId).update();
-            carts.clear(order.userId());
+            // Remove only what was bought: a late webhook mustn't wipe a bag the shopper has since refilled.
+            jdbc.sql("""
+                            delete from cart_items where cart_id in (select id from carts where user_id = :user)
+                              and variant_id in (select variant_id from order_items where order_id = :order)""")
+                    .param("user", order.userId()).param("order", orderId).update();
             return new Decision(ConfirmResult.PAID, true, null, 0, null, false);
         }
         log.warn("payment for order {} arrived after its sizes sold out; refunding", order.number());
         upsertPayment(orderId, paymentId, amountPaise, captured, source);
         setStatus(orderId, "NEEDS_ATTENTION");
         inventory.release(orderId);
-        return new Decision(ConfirmResult.REFUNDED, false, paymentId, amountPaise != null ? amountPaise : order.total(),
-                SOLD_OUT_REASON, true);
+        return refundDue(orderId, paymentId, amountPaise != null ? amountPaise : order.total(), SOLD_OUT_REASON, ConfirmResult.REFUNDED);
     }
 
-    /** Runs after the deciding transaction commits. A failed refund leaves the order NEEDS_ATTENTION for the admin. */
-    private void refund(UUID orderId, String paymentId, long amount, String reason, boolean closesOrder) {
+    private record PendingRefund(long amount, String reason) {}
+
+    /** Records (once) that this payment must be refunded, inside the deciding transaction. Already-refunded payments are left alone. */
+    private Decision refundDue(UUID orderId, String paymentId, long amount, String reason, ConfirmResult result) {
+        jdbc.sql("""
+                        insert into refunds (order_id, razorpay_payment_id, amount_paise, reason, status)
+                        values (:o, :p, :a, :why, 'PENDING') on conflict (razorpay_payment_id) do nothing""")
+                .param("o", orderId).param("p", paymentId).param("a", amount).param("why", reason).update();
+        return pendingRefund(paymentId)
+                .map(r -> new Decision(result, false, paymentId, r.amount(), r.reason(), SOLD_OUT_REASON.equals(r.reason())))
+                .orElse(Decision.of(result));
+    }
+
+    private Optional<PendingRefund> pendingRefund(String paymentId) {
+        return jdbc.sql("select amount_paise, reason from refunds where razorpay_payment_id = :p and status = 'PENDING'")
+                .param("p", paymentId)
+                .query((rs, i) -> new PendingRefund(rs.getLong("amount_paise"), rs.getString("reason"))).optional();
+    }
+
+    /**
+     * Runs after the deciding transaction commits. Returns false if Razorpay couldn't refund yet (for example the
+     * payment isn't captured): the PENDING refund row stays, and the next delivery retries it.
+     */
+    private boolean refund(UUID orderId, String paymentId, long amount, String reason, boolean closesOrder) {
         String refundId;
         try {
             refundId = razorpay.refund(paymentId, amount, reason).id();
         } catch (PaymentsUnavailableException e) {
-            String number = jdbc.sql("select number from orders where id = :id").param("id", orderId).query(String.class).single();
-            log.error("refund failed for order {}; left as NEEDS_ATTENTION for manual follow-up", number);
-            return;
+            log.error("refund failed for order {}; still pending, will retry on the next delivery", numberOf(orderId));
+            return false;
         }
-        tx.executeWithoutResult(status -> {
-            jdbc.sql("insert into refunds (order_id, razorpay_payment_id, razorpay_refund_id, amount_paise, reason) values (:o, :p, :r, :a, :why)")
-                    .param("o", orderId).param("p", paymentId).param("r", refundId).param("a", amount).param("why", reason).update();
+        Boolean closed = tx.execute(status -> {
+            int settled = jdbc.sql("""
+                            update refunds set status = 'SUCCEEDED', razorpay_refund_id = :r
+                            where razorpay_payment_id = :p and status = 'PENDING'""")
+                    .param("r", refundId).param("p", paymentId).update();
             jdbc.sql("update payments set status = 'REFUNDED', updated_at = now() where razorpay_payment_id = :p").param("p", paymentId).update();
-            if (closesOrder) {
-                jdbc.sql("update orders set status = 'REFUNDED', updated_at = now() where id = :id and status = 'NEEDS_ATTENTION'")
-                        .param("id", orderId).update();
+            if (settled > 0 && closesOrder) {
+                return jdbc.sql("update orders set status = 'REFUNDED', updated_at = now() where id = :id and status = 'NEEDS_ATTENTION'")
+                        .param("id", orderId).update() > 0;
             }
+            return false;
         });
-        if (closesOrder) {
+        if (Boolean.TRUE.equals(closed)) {
             orderEmails.sendRefunded(orderId, reason);
         }
+        return true;
+    }
+
+    private String numberOf(UUID orderId) {
+        return jdbc.sql("select number from orders where id = :id").param("id", orderId).query(String.class).single();
     }
 
     private void upsertPayment(UUID orderId, String paymentId, Long amountPaise, String status, Source source) {

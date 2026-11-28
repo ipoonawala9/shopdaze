@@ -154,6 +154,80 @@ class CheckoutApiTest extends ApiTestSupport {
     }
 
     @Test
+    void sameKeyDifferentBodyCancelsOldOrderAndAsksToRetry() throws Exception {
+        TestClient c = verifiedWithBag("avocado-set", "L", 2);
+        UUID key = UUID.randomUUID();
+        String first = c.post("/api/account/checkout", placeBody(key, "STANDARD")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String oldNumber = json.readTree(first).get("orderNumber").asString();
+        c.post("/api/account/checkout", placeBody(key, "EXPRESS"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CHECKOUT_CHANGED"));
+        assertThat(jdbc.sql("select status from orders where number = ?").param(oldNumber).query(String.class).single()).isEqualTo("CANCELLED");
+        assertThat(inventory.available(List.of(variant(jdbc, "avocado-set", "L")))).containsValue(10);
+        c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "EXPRESS")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.amount").value(2 * 127400 + 19900));
+    }
+
+    @Test
+    void bagChangedAfterClosingPaymentGetsANewOrder() throws Exception {
+        TestClient c = verifiedWithBag("avocado-set", "XS", 1);
+        UUID key = UUID.randomUUID();
+        c.post("/api/account/checkout", placeBody(key, "STANDARD")).andExpect(status().isOk());
+        c.put("/api/account/cart", bag("avocado-set", "XS", 2)).andExpect(status().isOk());
+        c.post("/api/account/checkout", placeBody(key, "STANDARD")).andExpect(jsonPath("$.code").value("CHECKOUT_CHANGED"));
+    }
+
+    @Test
+    void paidOrderWithSameKeyIsReportedAsPaidNotExpired() throws Exception {
+        TestClient c = verifiedWithBag("cherry-berry-top", "L", 1);
+        UUID key = UUID.randomUUID();
+        String res = c.post("/api/account/checkout", placeBody(key, "STANDARD")).andReturn().getResponse().getContentAsString();
+        var node = json.readTree(res);
+        com.daze.support.Checkouts.pay(c, new com.daze.support.Checkouts.Placed(node.get("orderNumber").asString(),
+                node.get("razorpayOrderId").asString(), node.get("amount").asLong()));
+        c.post("/api/account/checkout", placeBody(key, "STANDARD"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ALREADY_PAID"))
+                .andExpect(jsonPath("$.orderNumber").value(node.get("orderNumber").asString()));
+        c.get("/api/account/checkout/" + node.get("orderNumber").asString() + "/session")
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_PAID"));
+    }
+
+    @Test
+    void newOrderReleasesTheShoppersOwnEarlierHold() throws Exception {
+        jdbc.sql("update product_variants set stock = 1 where id = ?").param(variant(jdbc, "lemonade-set", "XS")).update();
+        TestClient c = verifiedWithBag("lemonade-set", "XS", 1);
+        String first = c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "EXPRESS")).andExpect(status().isOk());
+        assertThat(jdbc.sql("select status from orders where number = ?").param(json.readTree(first).get("orderNumber").asString())
+                .query(String.class).single()).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void retriesWithTheSameKeyDontUseUpTheRateLimit() throws Exception {
+        TestClient c = verifiedWithBag("vanilla-latte-mini-dress", "L", 1);
+        UUID key = UUID.randomUUID();
+        for (int i = 0; i < 12; i++) {
+            c.post("/api/account/checkout", placeBody(key, "STANDARD")).andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    void concurrentDoubleSubmitWithSameKeyMakesOneOrder() throws Exception {
+        TestClient c = verifiedWithBag("rosie-sip-mini-dress", "L", 1);
+        UUID key = UUID.randomUUID();
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Future<String> a = pool.submit(() -> { start.await(); return c.post("/api/account/checkout", placeBody(key, "STANDARD")).andReturn().getResponse().getContentAsString(); });
+            Future<String> b = pool.submit(() -> { start.await(); return c.post("/api/account/checkout", placeBody(key, "STANDARD")).andReturn().getResponse().getContentAsString(); });
+            start.countDown();
+            assertThat(json.readTree(a.get()).get("orderNumber")).isEqualTo(json.readTree(b.get()).get("orderNumber"));
+        }
+        assertThat(inventory.available(List.of(variant(jdbc, "rosie-sip-mini-dress", "L")))).containsValue(9);
+    }
+
+    @Test
     void lastUnitGoesToOneShopper() throws Exception {
         jdbc.sql("update product_variants set stock = 1 where id = ?").param(variant(jdbc, "lemonade-set", "M")).update();
         TestClient a = verifiedWithBag("lemonade-set", "M", 1);
