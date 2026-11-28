@@ -140,7 +140,8 @@ the client has a custom domain. Webhooks go straight to Render.
 - Spring Web, Spring Security, Spring Data JPA (Hibernate), Flyway migrations,
   Bean Validation, Spring Session JDBC (sessions stored in Postgres),
   Spring Scheduling for jobs, Bucket4j (in-memory rate limiting),
-  razorpay-java SDK, Delhivery via Spring `RestClient`, Cloudinary Java SDK,
+  Razorpay and Delhivery via Spring `RestClient` (Plan 2: the razorpay-java SDK was dropped — two
+  endpoints plus HMAC checks don't justify OkHttp/org.json on a 512 MB box), Cloudinary Java SDK,
   Resend via REST, `java-otp`/similar for TOTP, Argon2 via Spring Security's
   `Argon2PasswordEncoder` (Bouncy Castle).
 - Packaged as a Docker image. JVM flags for 512 MB:
