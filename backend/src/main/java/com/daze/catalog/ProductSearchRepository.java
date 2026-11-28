@@ -5,6 +5,7 @@ import com.daze.catalog.dto.ProductCard;
 import com.daze.catalog.dto.ProductPage;
 import com.daze.catalog.dto.Suggestion;
 import com.daze.common.TextSanitizer;
+import com.daze.inventory.Availability;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -31,16 +32,20 @@ public class ProductSearchRepository {
             p.slug, p.name, p.colour_label, p.mrp_paise, p.sale_price_paise,
             (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1) as image,
             (select i.url from product_images i where i.product_id = p.id order by i.sort_order offset 1 limit 1) as hover_image,
-            not exists (select 1 from product_variants v where v.product_id = p.id and v.stock > 0) as sold_out""";
+            not exists (select 1 from product_variants v where v.product_id = p.id and """ + Availability.of("v") + """
+             > 0) as sold_out""";
 
     private final JdbcClient jdbc;
+    private final java.time.Clock clock;
 
-    public ProductSearchRepository(JdbcClient jdbc) {
+    public ProductSearchRepository(JdbcClient jdbc, java.time.Clock clock) {
         this.jdbc = jdbc;
+        this.clock = clock;
     }
 
     public ProductPage search(ProductQuery query) {
         Map<String, Object> params = new HashMap<>();
+        params.put("now", java.sql.Timestamp.from(clock.instant()));
         String base = baseWhere(query, params);
         String filtered = base + facetFilters(query, params);
 
@@ -74,6 +79,7 @@ public class ProductSearchRepository {
         Map<String, Object> params = new HashMap<>();
         params.put("q", q);
         params.put("limit", limit);
+        params.put("now", java.sql.Timestamp.from(clock.instant()));
         String prefix = prefixQuery(q);
         String match = "word_similarity(lower(:q), " + HAYSTACK + ") > " + SIMILARITY;
         String rank = "word_similarity(lower(:q), " + HAYSTACK + ")";
@@ -132,7 +138,8 @@ public class ProductSearchRepository {
     private static String facetFilters(ProductQuery query, Map<String, Object> params) {
         StringBuilder w = new StringBuilder();
         if (!query.sizes().isEmpty()) {
-            w.append(" and exists (select 1 from product_variants v where v.product_id = p.id and v.stock > 0 and v.size in (:sizes))");
+            w.append(" and exists (select 1 from product_variants v where v.product_id = p.id and ")
+                    .append(Availability.of("v")).append(" > 0 and v.size in (:sizes))");
             params.put("sizes", List.copyOf(query.sizes()));
         }
         if (!query.colours().isEmpty()) {
@@ -169,7 +176,7 @@ public class ProductSearchRepository {
     private Facets facets(String base, Map<String, Object> params) {
         String from = " from products p join categories c on c.id = p.category_id where " + base;
         List<String> sizes = jdbc.sql("select distinct v.size from product_variants v join products p on p.id = v.product_id"
-                        + " join categories c on c.id = p.category_id where " + base + " and v.stock > 0")
+                        + " join categories c on c.id = p.category_id where " + base + " and " + Availability.of("v") + " > 0")
                 .params(params).query(String.class).list().stream()
                 .sorted(Comparator.comparingInt(SIZE_ORDER::indexOf)).toList();
         List<String> colours = jdbc.sql("select distinct unnest(p.colour_families) as colour" + from + " order by colour")

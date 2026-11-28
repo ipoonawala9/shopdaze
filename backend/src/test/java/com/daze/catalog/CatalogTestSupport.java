@@ -26,10 +26,10 @@ abstract class CatalogTestSupport extends ApiTestSupport {
         catalog.evictAll();
     }
 
+    @org.junit.jupiter.api.BeforeEach
     @AfterEach
     void restoreSeed() {
-        jdbc.sql("update product_variants set stock = 10").update();
-        jdbc.sql("update products set status = 'ACTIVE'").update();
+        com.daze.support.Fixtures.resetInventory(jdbc);
         catalog.evictAll();
     }
 }

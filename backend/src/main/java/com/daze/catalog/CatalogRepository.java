@@ -7,6 +7,7 @@ import com.daze.catalog.dto.ProductDetail;
 import com.daze.catalog.dto.ProductDetail.CategoryRef;
 import com.daze.catalog.dto.ProductDetail.ImageDto;
 import com.daze.catalog.dto.ProductDetail.SizeDto;
+import com.daze.inventory.Availability;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,9 +19,11 @@ import org.springframework.stereotype.Repository;
 public class CatalogRepository {
 
     private final JdbcClient jdbc;
+    private final java.time.Clock clock;
 
-    public CatalogRepository(JdbcClient jdbc) {
+    public CatalogRepository(JdbcClient jdbc, java.time.Clock clock) {
         this.jdbc = jdbc;
+        this.clock = clock;
     }
 
     public List<CategoryDto> categories() {
@@ -58,9 +61,10 @@ public class CatalogRepository {
             List<ImageDto> images = jdbc.sql("select url, alt from product_images where product_id = :id order by sort_order")
                     .param("id", r.id()).query((rs, i) -> new ImageDto(rs.getString("url"), rs.getString("alt"))).list();
             List<SizeDto> sizes = jdbc.sql("""
-                            select size, stock > 0 as in_stock from product_variants
-                            where product_id = :id order by array_position(array['XS','S','M','L'], size)""")
-                    .param("id", r.id()).query((rs, i) -> new SizeDto(rs.getString("size"), rs.getBoolean("in_stock"))).list();
+                            select v.size, """ + Availability.of("v") + """
+                             > 0 as in_stock from product_variants v
+                            where v.product_id = :id order by array_position(array['XS','S','M','L'], v.size)""")
+                    .param("id", r.id()).param("now", java.sql.Timestamp.from(clock.instant())).query((rs, i) -> new SizeDto(rs.getString("size"), rs.getBoolean("in_stock"))).list();
             boolean soldOut = sizes.stream().noneMatch(SizeDto::inStock);
             String image = images.isEmpty() ? null : images.get(0).url();
             String hover = images.size() < 2 ? null : images.get(1).url();
