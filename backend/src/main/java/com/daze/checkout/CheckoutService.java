@@ -1,0 +1,266 @@
+package com.daze.checkout;
+
+import com.daze.cart.CartService;
+import com.daze.cart.dto.CartView;
+import com.daze.checkout.dto.CheckoutQuote;
+import com.daze.checkout.dto.CheckoutSession;
+import com.daze.checkout.dto.PlaceOrderRequest;
+import com.daze.checkout.dto.QuoteRequest;
+import com.daze.common.BadRequestException;
+import com.daze.common.ForbiddenException;
+import com.daze.common.GoneException;
+import com.daze.common.NotFoundException;
+import com.daze.common.PaymentsUnavailableException;
+import com.daze.common.TextSanitizer;
+import com.daze.common.TooManyRequestsException;
+import com.daze.common.UnauthorizedException;
+import com.daze.inventory.InventoryService;
+import com.daze.order.OrderExpiryFlag;
+import com.daze.order.OrderNumbers;
+import com.daze.payment.RazorpayClient;
+import com.daze.payment.RazorpayProperties;
+import com.daze.security.RateLimitPolicy;
+import com.daze.security.RateLimiter;
+import com.daze.settings.SettingsService;
+import com.daze.shipping.ShippingMethod;
+import com.daze.shipping.ShippingOption;
+import com.daze.shipping.ShippingQuoter;
+import com.daze.user.AccountService;
+import com.daze.user.User;
+import com.daze.user.UserRepository;
+import com.daze.user.dto.AddressDto;
+import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Turns the server bag into a PENDING_PAYMENT order with stock held for 15 minutes, then creates
+ * the matching Razorpay order. The Razorpay call runs between two short transactions, never inside one.
+ */
+@Service
+public class CheckoutService {
+
+    public static final Duration HOLD = Duration.ofMinutes(15);
+    private static final RateLimitPolicy PLACE = new RateLimitPolicy("checkout", 10, Duration.ofHours(1));
+
+    private record OrderRow(UUID id, String number, String status, long total, String razorpayOrderId, Instant expiresAt,
+            String phone) {}
+
+    private final CartService carts;
+    private final AccountService accounts;
+    private final UserRepository users;
+    private final ShippingQuoter quoter;
+    private final InventoryService inventory;
+    private final OrderNumbers numbers;
+    private final OrderExpiryFlag expiry;
+    private final RazorpayClient razorpay;
+    private final RazorpayProperties razorpayKeys;
+    private final SettingsService settings;
+    private final RateLimiter limiter;
+    private final TransactionTemplate tx;
+    private final JdbcClient jdbc;
+    private final Clock clock;
+
+    public CheckoutService(CartService carts, AccountService accounts, UserRepository users, ShippingQuoter quoter,
+            InventoryService inventory, OrderNumbers numbers, OrderExpiryFlag expiry, RazorpayClient razorpay,
+            RazorpayProperties razorpayKeys, SettingsService settings, RateLimiter limiter, TransactionTemplate tx,
+            JdbcClient jdbc, Clock clock) {
+        this.carts = carts;
+        this.accounts = accounts;
+        this.users = users;
+        this.quoter = quoter;
+        this.inventory = inventory;
+        this.numbers = numbers;
+        this.expiry = expiry;
+        this.razorpay = razorpay;
+        this.razorpayKeys = razorpayKeys;
+        this.settings = settings;
+        this.limiter = limiter;
+        this.tx = tx;
+        this.jdbc = jdbc;
+        this.clock = clock;
+    }
+
+    public CheckoutQuote quote(UUID userId, QuoteRequest req) {
+        CartView cart = carts.get(userId);
+        String pincode = req.addressId() != null ? accounts.address(userId, req.addressId()).pincode() : req.pincode();
+        ShippingMethod method = req.shippingMethod() == null ? ShippingMethod.STANDARD : req.shippingMethod();
+        if (pincode == null || pincode.isBlank() || cart.lines().isEmpty()) {
+            return new CheckoutQuote(cart, List.of(), method, 0, cart.subtotal());
+        }
+        List<ShippingOption> options = quoter.options(pincode, cart.subtotal(), weightGrams(userId));
+        long fee = feeFor(options, method);
+        return new CheckoutQuote(cart, options, method, fee, cart.subtotal() + fee);
+    }
+
+    public CheckoutSession placeOrder(UUID userId, PlaceOrderRequest req) {
+        if (!limiter.tryConsume(userId.toString(), PLACE)) {
+            throw new TooManyRequestsException();
+        }
+        User user = users.findById(userId).orElseThrow(UnauthorizedException::new);
+        if (user.getEmailVerifiedAt() == null) {
+            throw new ForbiddenException("please confirm your email before paying");
+        }
+        Optional<OrderRow> existing = findByKey(userId, req.idempotencyKey());
+        if (existing.isPresent()) {
+            return resume(existing.get(), user);
+        }
+
+        CartView cart = carts.get(userId);
+        if (cart.lines().isEmpty()) {
+            throw new BadRequestException("your bag is empty");
+        }
+        if (!cart.checkoutReady()) {
+            throw new CartProblemException(cart);
+        }
+        AddressDto address = resolveAddress(userId, req);
+        String packagingName = TextSanitizer.cleanOptional(req.packagingName(), "packaging name", 40);
+        if (packagingName == null) {
+            packagingName = firstName(user);
+        }
+        long shippingFee = feeFor(quoter.options(address.pincode(), cart.subtotal(), weightGrams(userId)), req.shippingMethod());
+
+        Instant now = clock.instant();
+        String finalPackagingName = packagingName;
+        UUID orderId;
+        try {
+            orderId = tx.execute(status -> insertOrder(user, req, address, finalPackagingName, shippingFee, now));
+        } catch (DuplicateKeyException e) {
+            // A concurrent request with the same idempotency key won the insert; return its order.
+            return resume(findByKey(userId, req.idempotencyKey()).orElseThrow(), user);
+        }
+        return attachRazorpay(load(orderId), user);
+    }
+
+    public CheckoutSession session(UUID userId, String number) {
+        User user = users.findById(userId).orElseThrow(UnauthorizedException::new);
+        OrderRow order = jdbc.sql(SELECT_ORDER + " where o.user_id = :user and o.number = :number")
+                .param("user", userId).param("number", number).query(this::row).optional()
+                .orElseThrow(NotFoundException::new);
+        return resume(order, user);
+    }
+
+    private CheckoutSession resume(OrderRow order, User user) {
+        if (!"PENDING_PAYMENT".equals(order.status()) || !order.expiresAt().isAfter(clock.instant())) {
+            throw new GoneException("this checkout has expired — your bag is still saved");
+        }
+        return attachRazorpay(order, user);
+    }
+
+    private UUID insertOrder(User user, PlaceOrderRequest req, AddressDto a, String packagingName, long shippingFee, Instant now) {
+        long subtotal = jdbc.sql("""
+                        select coalesce(sum(p.sale_price_paise * ci.qty), 0) from carts c join cart_items ci on ci.cart_id = c.id
+                        join product_variants v on v.id = ci.variant_id join products p on p.id = v.product_id where c.user_id = :user""")
+                .param("user", user.getId()).query(Long.class).single();
+        UUID orderId = jdbc.sql("""
+                        insert into orders (number, user_id, status, subtotal_paise, shipping_paise, total_paise, shipping_method,
+                          packaging_name, contact_email, ship_name, ship_phone, ship_line1, ship_line2, ship_city, ship_state,
+                          ship_pincode, idempotency_key, expires_at, created_at, updated_at)
+                        values (:number, :user, 'PENDING_PAYMENT', :subtotal, :shipping, :total, :method, :packaging, :email,
+                          :name, :phone, :line1, :line2, :city, :state, :pincode, :key, :expires, :now, :now)
+                        returning id""")
+                .param("number", numbers.next()).param("user", user.getId())
+                .param("subtotal", subtotal).param("shipping", shippingFee).param("total", subtotal + shippingFee)
+                .param("method", req.shippingMethod().name()).param("packaging", packagingName).param("email", user.getEmail())
+                .param("name", a.name()).param("phone", a.phone()).param("line1", a.line1()).param("line2", a.line2())
+                .param("city", a.city()).param("state", a.state()).param("pincode", a.pincode())
+                .param("key", req.idempotencyKey()).param("expires", Timestamp.from(now.plus(HOLD))).param("now", Timestamp.from(now))
+                .query(UUID.class).single();
+        jdbc.sql("""
+                        insert into order_items (order_id, product_id, variant_id, product_name, slug, size, image_url,
+                          unit_price_paise, mrp_paise, qty, hsn_code, line_total_paise)
+                        select :order, p.id, v.id, p.name, p.slug, v.size,
+                          (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1),
+                          p.sale_price_paise, p.mrp_paise, ci.qty, p.hsn_code, p.sale_price_paise * ci.qty
+                        from carts c join cart_items ci on ci.cart_id = c.id join product_variants v on v.id = ci.variant_id
+                        join products p on p.id = v.product_id where c.user_id = :user order by ci.position""")
+                .param("order", orderId).param("user", user.getId()).update();
+        Map<UUID, Integer> qty = new HashMap<>();
+        jdbc.sql("select variant_id, qty from order_items where order_id = :order").param("order", orderId)
+                .query((rs, i) -> qty.merge(rs.getObject("variant_id", UUID.class), rs.getInt("qty"), Integer::sum)).list();
+        inventory.reserve(orderId, qty, now.plus(HOLD));
+        return orderId;
+    }
+
+    private CheckoutSession attachRazorpay(OrderRow order, User user) {
+        String razorpayOrderId = order.razorpayOrderId();
+        if (razorpayOrderId == null) {
+            try {
+                razorpayOrderId = razorpay.createOrder(order.total(), order.number(), Map.of("order_number", order.number())).id();
+            } catch (PaymentsUnavailableException e) {
+                tx.executeWithoutResult(status -> {
+                    inventory.release(order.id());
+                    jdbc.sql("update orders set status = 'CANCELLED', updated_at = now() where id = :id and status = 'PENDING_PAYMENT'")
+                            .param("id", order.id()).update();
+                });
+                throw e;
+            }
+            String created = razorpayOrderId;
+            int updated = jdbc.sql("update orders set razorpay_order_id = :rz, updated_at = now() where id = :id and razorpay_order_id is null")
+                    .param("rz", created).param("id", order.id()).update();
+            if (updated == 0) {
+                razorpayOrderId = load(order.id()).razorpayOrderId(); // another request attached one first
+            }
+            expiry.markPending();
+        }
+        return new CheckoutSession(order.number(), razorpayOrderId, order.total(), "INR", razorpayKeys.keyId(),
+                settings.business().legalName(), new CheckoutSession.Prefill(user.getFullName(), user.getEmail(), order.phone()),
+                order.expiresAt());
+    }
+
+    private AddressDto resolveAddress(UUID userId, PlaceOrderRequest req) {
+        if (req.addressId() != null) {
+            return accounts.address(userId, req.addressId());
+        }
+        if (req.address() == null) {
+            throw new BadRequestException("add a delivery address");
+        }
+        return req.saveAddress() ? accounts.createAddress(userId, req.address()) : AccountService.normalise(req.address());
+    }
+
+    private int weightGrams(UUID userId) {
+        return jdbc.sql("""
+                        select coalesce(sum(p.weight_grams * ci.qty), 0) from carts c join cart_items ci on ci.cart_id = c.id
+                        join product_variants v on v.id = ci.variant_id join products p on p.id = v.product_id where c.user_id = :user""")
+                .param("user", userId).query(Integer.class).single();
+    }
+
+    private static long feeFor(List<ShippingOption> options, ShippingMethod method) {
+        return options.stream().filter(o -> o.method() == method).findFirst()
+                .orElseThrow(() -> new BadRequestException("that delivery option isn't available")).feePaise();
+    }
+
+    private static String firstName(User user) {
+        String n = user.getFullName().strip();
+        int space = n.indexOf(' ');
+        return space > 0 ? n.substring(0, space) : n;
+    }
+
+    private static final String SELECT_ORDER =
+            "select o.id, o.number, o.status, o.total_paise, o.razorpay_order_id, o.expires_at, o.ship_phone from orders o";
+
+    private Optional<OrderRow> findByKey(UUID userId, UUID key) {
+        return jdbc.sql(SELECT_ORDER + " where o.user_id = :user and o.idempotency_key = :key")
+                .param("user", userId).param("key", key).query(this::row).optional();
+    }
+
+    private OrderRow load(UUID orderId) {
+        return jdbc.sql(SELECT_ORDER + " where o.id = :id").param("id", orderId).query(this::row).single();
+    }
+
+    private OrderRow row(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+        return new OrderRow(rs.getObject("id", UUID.class), rs.getString("number"), rs.getString("status"),
+                rs.getLong("total_paise"), rs.getString("razorpay_order_id"), rs.getTimestamp("expires_at").toInstant(),
+                rs.getString("ship_phone"));
+    }
+}

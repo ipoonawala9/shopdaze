@@ -2,3 +2,7 @@ daze:
   proxy:
     secret: test-proxy-secret-0123456789abcdef0123456789
   frontend-url: http://localhost:3000
+  razorpay:
+    key-id: rzp_test_dummy
+    key-secret: test_key_secret
+    webhook-secret: test_webhook_secret

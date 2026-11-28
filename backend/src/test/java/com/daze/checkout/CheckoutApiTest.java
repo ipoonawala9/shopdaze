@@ -1,0 +1,229 @@
+package com.daze.checkout;
+
+import static com.daze.support.Fixtures.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.daze.ApiTestSupport;
+import com.daze.inventory.InventoryService;
+import com.daze.support.TestBeans.FakeRazorpayClient;
+import com.daze.support.TestBeans.MutableClock;
+import com.daze.support.TestClient;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+class CheckoutApiTest extends ApiTestSupport {
+
+    @Autowired FakeRazorpayClient razorpay;
+    @Autowired InventoryService inventory;
+    @Autowired MutableClock clock;
+
+    @BeforeEach
+    @AfterEach
+    void reset() {
+        resetInventory(jdbc);
+        razorpay.failNext.set(false);
+        clock.reset();
+    }
+
+    static Map<String, Object> bag(String slug, String size, int qty) {
+        return Map.of("items", List.of(Map.of("slug", slug, "size", size, "qty", qty)));
+    }
+
+    static Map<String, Object> placeBody(UUID key, String method) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("idempotencyKey", key.toString());
+        m.put("address", addressBody());
+        m.put("saveAddress", false);
+        m.put("shippingMethod", method);
+        return m;
+    }
+
+    private TestClient verifiedWithBag(String slug, String size, int qty) throws Exception {
+        TestClient c = verified();
+        c.put("/api/account/cart", bag(slug, size, qty)).andExpect(status().isOk());
+        return c;
+    }
+
+    @Test
+    void quoteShowsShippingAndTotal() throws Exception {
+        TestClient c = verifiedWithBag("avocado-set", "M", 2);
+        c.post("/api/account/checkout/quote", Map.of("pincode", "400050"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cart.subtotal").value(254800))
+                .andExpect(jsonPath("$.selectedMethod").value("STANDARD"))
+                .andExpect(jsonPath("$.shippingFee").value(9900))
+                .andExpect(jsonPath("$.total").value(264700))
+                .andExpect(jsonPath("$.shippingOptions[1].feePaise").value(19900));
+        c.post("/api/account/checkout/quote", Map.of("pincode", "400050", "shippingMethod", "EXPRESS"))
+                .andExpect(jsonPath("$.total").value(274700));
+    }
+
+    @Test
+    void unverifiedEmailIs403() throws Exception {
+        TestClient c = signedIn();
+        c.put("/api/account/cart", bag("avocado-set", "M", 1)).andExpect(status().isOk());
+        c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("please confirm your email before paying"));
+    }
+
+    @Test
+    void emptyBag400() throws Exception {
+        verified().post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("your bag is empty"));
+    }
+
+    @Test
+    void checkoutRefusesProblemLines() throws Exception {
+        TestClient c = verifiedWithBag("lemonade-set", "M", 1);
+        jdbc.sql("update products set status = 'ARCHIVED' where slug = 'lemonade-set'").update();
+        int before = razorpay.createdReceipts.size();
+        c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.cart.lines[0].problem").value("UNAVAILABLE"));
+        assertThat(razorpay.createdReceipts).hasSize(before);
+    }
+
+    @Test
+    void placeOrderReservesAndReturnsSession() throws Exception {
+        TestClient c = verifiedWithBag("avocado-set", "M", 2);
+        String body = c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.orderNumber").value(matchesPattern("^DZ-\\d{5,}$")))
+                .andExpect(jsonPath("$.razorpayOrderId").value(matchesPattern("^order_TEST\\d+$")))
+                .andExpect(jsonPath("$.amount").value(264700))
+                .andExpect(jsonPath("$.currency").value("INR"))
+                .andExpect(jsonPath("$.keyId").value("rzp_test_dummy"))
+                .andExpect(jsonPath("$.businessName").value("Dazé"))
+                .andExpect(jsonPath("$.prefill.name").value("Riya Sharma"))
+                .andExpect(jsonPath("$.prefill.contact").value("9284830809"))
+                .andReturn().getResponse().getContentAsString();
+        String number = json.readTree(body).get("orderNumber").asString();
+        var order = jdbc.sql("select status, total_paise, expires_at, ship_city, packaging_name from orders where number = ?")
+                .param(number).query().singleRow();
+        assertThat(order.get("status")).isEqualTo("PENDING_PAYMENT");
+        assertThat(order.get("total_paise")).isEqualTo(264700L);
+        assertThat(order.get("ship_city")).isEqualTo("Mumbai");
+        assertThat(order.get("packaging_name")).isEqualTo("Riya");
+        Instant expires = ((java.sql.Timestamp) order.get("expires_at")).toInstant();
+        assertThat(Duration.between(clock.instant(), expires).toMinutes()).isBetween(14L, 15L);
+        assertThat(inventory.available(List.of(variant(jdbc, "avocado-set", "M")))).containsValue(8);
+        assertThat(jdbc.sql("select count(*) from order_items where order_id = (select id from orders where number = ?)")
+                .param(number).query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void packagingNameDefaultsAndIsCleaned() throws Exception {
+        TestClient c = verifiedWithBag("avocado-set", "S", 1);
+        Map<String, Object> body = placeBody(UUID.randomUUID(), "STANDARD");
+        body.put("packagingName", "Riya\u0007 ✿");
+        String res = c.post("/api/account/checkout", body).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String number = json.readTree(res).get("orderNumber").asString();
+        assertThat(jdbc.sql("select packaging_name from orders where number = ?").param(number).query(String.class).single()).isEqualTo("Riya ✿");
+        Map<String, Object> tooLong = placeBody(UUID.randomUUID(), "STANDARD");
+        tooLong.put("packagingName", "a".repeat(41));
+        c.post("/api/account/checkout", tooLong).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void sameIdempotencyKeyReturnsSameOrder() throws Exception {
+        TestClient c = verifiedWithBag("vanilla-latte-mini-dress", "S", 1);
+        UUID key = UUID.randomUUID();
+        int before = razorpay.createdReceipts.size();
+        String a = c.post("/api/account/checkout", placeBody(key, "STANDARD")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String b = c.post("/api/account/checkout", placeBody(key, "STANDARD")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(a).get("orderNumber")).isEqualTo(json.readTree(b).get("orderNumber"));
+        assertThat(json.readTree(a).get("razorpayOrderId")).isEqualTo(json.readTree(b).get("razorpayOrderId"));
+        assertThat(razorpay.createdReceipts.size() - before).isEqualTo(1);
+        assertThat(inventory.available(List.of(variant(jdbc, "vanilla-latte-mini-dress", "S")))).containsValue(9);
+    }
+
+    @Test
+    void lastUnitGoesToOneShopper() throws Exception {
+        jdbc.sql("update product_variants set stock = 1 where id = ?").param(variant(jdbc, "lemonade-set", "M")).update();
+        TestClient a = verifiedWithBag("lemonade-set", "M", 1);
+        TestClient b = verifiedWithBag("lemonade-set", "M", 1);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Future<Integer> fa = pool.submit(() -> { start.await(); return a.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD")).andReturn().getResponse().getStatus(); });
+            Future<Integer> fb = pool.submit(() -> { start.await(); return b.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD")).andReturn().getResponse().getStatus(); });
+            start.countDown();
+            assertThat(List.of(fa.get(), fb.get())).containsExactlyInAnyOrder(200, 409);
+        }
+        // The winner's hold now covers the only unit, so a fresh attempt from either shopper sees it sold out.
+        b.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.cart.lines[0].problem").value("SOLD_OUT"));
+    }
+
+    @Test
+    void reservationShortfallIs409WithShortfalls() throws Exception {
+        TestClient c = verifiedWithBag("lemonade-set", "L", 2);
+        UUID other = pendingOrder(jdbc, newUser(jdbc));
+        jdbc.sql("insert into stock_reservations (order_id, variant_id, qty, expires_at) values (?, ?, 9, now() + interval '10 minutes')")
+                .params(other, variant(jdbc, "lemonade-set", "L")).update();
+        // The bag shows ONLY_N_LEFT first; with a race between bag check and reserve the reserve step answers instead.
+        c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD")).andExpect(status().isConflict());
+    }
+
+    @Test
+    void razorpayFailureReleasesStock() throws Exception {
+        TestClient c = verifiedWithBag("rosie-sip-mini-dress", "M", 2);
+        razorpay.failNext.set(true);
+        c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.detail").value("payments are temporarily unavailable — please try again shortly"));
+        assertThat(inventory.available(List.of(variant(jdbc, "rosie-sip-mini-dress", "M")))).containsValue(10);
+        assertThat(jdbc.sql("select count(*) from orders o join users u on u.id = o.user_id where o.status = 'CANCELLED' and o.ship_city = 'Mumbai'")
+                .query(Long.class).single()).isPositive();
+    }
+
+    @Test
+    void othersAddressIs404() throws Exception {
+        TestClient owner = verified();
+        String saved = owner.post("/api/account/addresses", addressBody()).andReturn().getResponse().getContentAsString();
+        String addressId = json.readTree(saved).get("id").asString();
+        TestClient c = verifiedWithBag("avocado-set", "L", 1);
+        Map<String, Object> body = placeBody(UUID.randomUUID(), "STANDARD");
+        body.remove("address");
+        body.put("addressId", addressId);
+        c.post("/api/account/checkout", body).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void savedAddressAndSaveToBook() throws Exception {
+        TestClient c = verifiedWithBag("avocado-set", "XS", 1);
+        Map<String, Object> body = placeBody(UUID.randomUUID(), "EXPRESS");
+        body.put("saveAddress", true);
+        c.post("/api/account/checkout", body).andExpect(status().isOk()).andExpect(jsonPath("$.amount").value(127400 + 19900));
+        c.get("/api/account/addresses").andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void sessionReturnsWhilePendingAnd410AfterExpiry() throws Exception {
+        TestClient c = verifiedWithBag("cherry-berry-top", "M", 1);
+        String res = c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD")).andReturn().getResponse().getContentAsString();
+        String number = json.readTree(res).get("orderNumber").asString();
+        c.get("/api/account/checkout/" + number + "/session").andExpect(status().isOk()).andExpect(jsonPath("$.orderNumber").value(number));
+        signedIn().get("/api/account/checkout/" + number + "/session").andExpect(status().isNotFound());
+        clock.advance(Duration.ofMinutes(16));
+        c.get("/api/account/checkout/" + number + "/session")
+                .andExpect(status().isGone())
+                .andExpect(jsonPath("$.detail").value("this checkout has expired — your bag is still saved"));
+    }
+}

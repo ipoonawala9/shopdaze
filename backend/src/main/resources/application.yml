@@ -48,3 +48,7 @@ daze:
   frontend-url: ${FRONTEND_URL:http://localhost:3000}
   cookies:
     secure: ${COOKIES_SECURE:true}
+  razorpay:
+    key-id: ${RAZORPAY_KEY_ID:}
+    key-secret: ${RAZORPAY_KEY_SECRET:}
+    webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}

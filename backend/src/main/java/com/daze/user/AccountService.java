@@ -133,6 +133,12 @@ public class AccountService {
     }
 
     private static void apply(Address a, AddressRequest req) {
+        AddressDto n = normalise(req);
+        a.update(n.name(), n.phone(), n.line1(), n.line2(), n.city(), n.state(), n.pincode(), n.isDefault());
+    }
+
+    /** Validates and cleans an address without saving it (id is null). Used by checkout for one-off addresses. */
+    public static AddressDto normalise(AddressRequest req) {
         if (!IndianStates.isValid(req.state())) {
             throw new BadRequestException("choose a state from the list");
         }
@@ -140,7 +146,7 @@ public class AccountService {
         if (phone == null) {
             throw new BadRequestException("enter a valid 10-digit indian mobile number");
         }
-        a.update(TextSanitizer.cleanRequired(req.name(), "name", 80), phone,
+        return new AddressDto(null, TextSanitizer.cleanRequired(req.name(), "name", 80), phone,
                 TextSanitizer.cleanRequired(req.line1(), "address line 1", 120),
                 TextSanitizer.cleanOptional(req.line2(), "address line 2", 120),
                 TextSanitizer.cleanRequired(req.city(), "city", 60), req.state(), req.pincode(), req.isDefault());

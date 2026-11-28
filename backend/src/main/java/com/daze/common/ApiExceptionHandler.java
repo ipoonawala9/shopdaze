@@ -24,7 +24,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     ProblemDetail handleApi(ApiException ex) {
-        return ProblemDetail.forStatusAndDetail(ex.status(), ex.getMessage());
+        ProblemDetail pd = ProblemDetail.forStatusAndDetail(ex.status(), ex.getMessage());
+        ex.properties().forEach(pd::setProperty);
+        return pd;
     }
 
     @ExceptionHandler(com.daze.inventory.OutOfStockException.class)

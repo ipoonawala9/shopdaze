@@ -49,6 +49,34 @@ public class TestBeans {
 
     @Bean
     @Primary
+    FakeRazorpayClient fakeRazorpayClient() {
+        return new FakeRazorpayClient();
+    }
+
+    /** Records Razorpay calls instead of making them; can be told to fail the next call. */
+    public static final class FakeRazorpayClient implements com.daze.payment.RazorpayClient {
+        public final java.util.List<String> createdReceipts = new java.util.concurrent.CopyOnWriteArrayList<>();
+        public final java.util.List<String> refundedPayments = new java.util.concurrent.CopyOnWriteArrayList<>();
+        public final java.util.concurrent.atomic.AtomicBoolean failNext = new java.util.concurrent.atomic.AtomicBoolean();
+        private final AtomicInteger seq = new AtomicInteger();
+
+        @Override
+        public com.daze.payment.RazorpayClient.RazorpayOrderRef createOrder(long amountPaise, String receipt, java.util.Map<String, String> notes) {
+            if (failNext.getAndSet(false)) throw new com.daze.common.PaymentsUnavailableException();
+            createdReceipts.add(receipt);
+            return new com.daze.payment.RazorpayClient.RazorpayOrderRef("order_TEST" + seq.incrementAndGet(), amountPaise);
+        }
+
+        @Override
+        public com.daze.payment.RazorpayClient.RazorpayRefundRef refund(String paymentId, long amountPaise, String reason) {
+            if (failNext.getAndSet(false)) throw new com.daze.common.PaymentsUnavailableException();
+            refundedPayments.add(paymentId);
+            return new com.daze.payment.RazorpayClient.RazorpayRefundRef("rfnd_TEST" + seq.incrementAndGet());
+        }
+    }
+
+    @Bean
+    @Primary
     CountingPasswordEncoder countingPasswordEncoder() {
         return new CountingPasswordEncoder(Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8());
     }

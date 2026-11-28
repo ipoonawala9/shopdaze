@@ -52,6 +52,20 @@ public final class Fixtures {
                 .params(orderId, qty, qty, slug, size).update();
     }
 
+    /** A valid new-address body (Mumbai). */
+    public static java.util.Map<String, Object> addressBody() {
+        java.util.Map<String, Object> m = new java.util.HashMap<>();
+        m.put("name", "Riya Sharma");
+        m.put("phone", "9284830809");
+        m.put("line1", "12, Rose Villa, Hill Road");
+        m.put("line2", "Bandra West");
+        m.put("city", "Mumbai");
+        m.put("state", "Maharashtra");
+        m.put("pincode", "400050");
+        m.put("isDefault", false);
+        return m;
+    }
+
     public static int stock(JdbcClient jdbc, String slug, String size) {
         return jdbc.sql("select v.stock from product_variants v join products p on p.id = v.product_id where p.slug = ? and v.size = ?")
                 .params(slug, size).query(Integer.class).single();
