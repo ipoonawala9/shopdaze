@@ -15,6 +15,7 @@ type CartState = {
   setQty: (slug: string, size: string, qty: number) => void;
   remove: (slug: string, size: string) => void;
   clear: () => void;
+  replaceAll: (items: CartItem[]) => void;
   count: () => number;
   subtotal: () => number;
 };
@@ -78,6 +79,7 @@ export const useCart = create<CartState>()(
         })),
       remove: (slug, size) => set((s) => ({ items: s.items.filter((i) => !(i.slug === slug && i.size === size)) })),
       clear: () => set({ items: [] }),
+      replaceAll: (items) => set({ items: items.filter(isCartItem).map((i) => ({ ...i, qty: clamp(i.qty) })).filter((i) => i.qty > 0) }),
       count: () => get().items.reduce((n, i) => n + i.qty, 0),
       subtotal: () => get().items.reduce((n, i) => n + i.salePrice * i.qty, 0),
     }),

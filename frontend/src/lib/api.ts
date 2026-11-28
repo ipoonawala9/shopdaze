@@ -6,6 +6,8 @@ export class ApiError extends Error {
     public readonly status: number,
     public readonly detail: string,
     public readonly errors?: Record<string, string>,
+    /** The full problem response, for endpoints that return extra fields (e.g. the bag on a 409). */
+    public readonly body?: Record<string, unknown>,
   ) {
     super(detail);
     this.name = "ApiError";
@@ -46,7 +48,7 @@ export async function apiFetch<T>(path: string, init: ApiInit = {}): Promise<T> 
   const contentType = res.headers.get("content-type") ?? "";
   const data = contentType.includes("json") ? await res.json().catch(() => null) : null;
   if (!res.ok) {
-    throw new ApiError(res.status, data?.detail ?? "something went wrong — please try again", data?.errors);
+    throw new ApiError(res.status, data?.detail ?? "something went wrong — please try again", data?.errors, data ?? undefined);
   }
   return data as T;
 }

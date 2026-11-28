@@ -6,6 +6,7 @@ import { type FormEvent, useState } from "react";
 import { Field, FormError } from "@/components/ui/Field";
 import { ApiError, apiFetch } from "@/lib/api";
 import { safeNext } from "@/lib/auth";
+import { syncAfterLogin } from "@/lib/cart-sync";
 import { useAuth } from "./AuthProvider";
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
@@ -31,6 +32,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         json: signup ? form : { email: form.email, password: form.password },
       });
       await refresh();
+      await syncAfterLogin().catch(() => {}); // bring this device's bag and the account's bag together; never blocks login
       router.push(next);
     } catch (err) {
       if (err instanceof ApiError) {
