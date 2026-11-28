@@ -16,7 +16,7 @@ public class CacheConfig {
     @Bean
     CacheManager cacheManager() {
         CaffeineCacheManager manager = new CaffeineCacheManager("categories", "collections", "productDetail",
-                "productSearch", "suggest", "content");
+                "productSearch", "suggest", "content", "settings");
         manager.setCaffeine(Caffeine.newBuilder().maximumSize(500).expireAfterWrite(Duration.ofMinutes(5)));
         return manager;
     }
