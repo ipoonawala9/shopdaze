@@ -27,6 +27,11 @@ public class LoggingEmailSender implements EmailSender {
         }
     }
 
+    /** How many kept messages went to this address with a subject containing the fragment. */
+    public synchronized long count(String to, String subjectFragment) {
+        return recent.stream().filter(m -> m.to().equalsIgnoreCase(to) && m.subject().contains(subjectFragment)).count();
+    }
+
     public synchronized Optional<EmailMessage> latestTo(String to) {
         for (Iterator<EmailMessage> it = recent.iterator(); it.hasNext(); ) {
             EmailMessage m = it.next();

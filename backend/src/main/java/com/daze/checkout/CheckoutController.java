@@ -4,6 +4,9 @@ import com.daze.checkout.dto.CheckoutQuote;
 import com.daze.checkout.dto.CheckoutSession;
 import com.daze.checkout.dto.PlaceOrderRequest;
 import com.daze.checkout.dto.QuoteRequest;
+import com.daze.payment.PaymentConfirmation;
+import com.daze.payment.PaymentService;
+import com.daze.payment.VerifyPaymentRequest;
 import com.daze.security.AuthenticatedUser;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,9 +22,17 @@ import org.springframework.web.bind.annotation.RestController;
 class CheckoutController {
 
     private final CheckoutService checkout;
+    private final PaymentService payments;
 
-    CheckoutController(CheckoutService checkout) {
+    CheckoutController(CheckoutService checkout, PaymentService payments) {
         this.checkout = checkout;
+        this.payments = payments;
+    }
+
+    @PostMapping("/{number}/verify")
+    PaymentConfirmation verify(@AuthenticationPrincipal AuthenticatedUser me, @PathVariable String number,
+            @Valid @RequestBody VerifyPaymentRequest req) {
+        return payments.verifyCheckout(me.id(), number, req);
     }
 
     @PostMapping("/quote")
