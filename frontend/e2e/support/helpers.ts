@@ -23,3 +23,18 @@ export async function tokenFromLatestEmail(request: APIRequestContext, to: strin
   }).toPass({ timeout: 10_000 });
   return token;
 }
+
+/** Signs up a new shopper and confirms their email through the test mailbox. Returns the email. */
+export async function signupVerified(page: Page, request: APIRequestContext): Promise<string> {
+  const email = uniqueEmail();
+  await page.goto("/signup");
+  await page.getByLabel("full name").fill("Riya Test");
+  await page.getByLabel("email", { exact: true }).fill(email);
+  await page.getByLabel("password", { exact: true }).fill("summer-in-goa-2026");
+  await page.getByRole("button", { name: "create account" }).click();
+  await expect(page).toHaveURL(/\/account$/);
+  const token = await tokenFromLatestEmail(request, email, "verify");
+  await page.goto(`/verify-email?token=${token}`);
+  await expect(page.getByText(/your email is confirmed/)).toBeVisible();
+  return email;
+}

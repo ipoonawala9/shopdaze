@@ -2,3 +2,8 @@
 daze:
   email:
     provider: log
+  # Test-only credentials for the e2e profile (E2eRazorpayClient never contacts Razorpay).
+  razorpay:
+    key-id: rzp_test_e2e
+    key-secret: e2e_key_secret
+    webhook-secret: e2e_webhook_secret

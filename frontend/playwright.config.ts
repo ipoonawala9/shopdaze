@@ -25,7 +25,7 @@ export default defineConfig({
     {
       command: "npm run build && npx next start -p 3001",
       url: "http://localhost:3001",
-      env: { API_ORIGIN: "http://localhost:18081", PROXY_SECRET, ENABLE_TEST_ROUTES: "1" },
+      env: { API_ORIGIN: "http://localhost:18081", PROXY_SECRET, ENABLE_TEST_ROUTES: "1", NEXT_PUBLIC_PAYMENTS_MODE: "fake" },
       timeout: 300_000,
       reuseExistingServer: !process.env.CI,
     },

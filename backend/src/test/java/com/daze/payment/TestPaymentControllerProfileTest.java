@@ -14,5 +14,6 @@ class TestPaymentControllerProfileTest extends ApiTestSupport {
     @Test
     void notRegisteredOutsideE2eProfile() {
         assertThat(context.getBeanNamesForType(TestPaymentController.class)).isEmpty();
+        assertThat(context.getBeanNamesForType(E2eRazorpayClient.class)).isEmpty();
     }
 }
