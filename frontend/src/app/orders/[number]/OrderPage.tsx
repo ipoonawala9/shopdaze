@@ -48,7 +48,7 @@ export function OrderPage({ number, celebrate }: { number: string; celebrate: bo
       {celebrate && order.status === "PAID" ? (
         <header className="mb-10">
           <p className="font-script text-6xl text-pink-deep">thank you{first ? `, ${first}` : ""}!</p>
-          <h1 className="mt-1 text-3xl lowercase sm:text-4xl">order {order.number} is confirmed</h1>
+          <h1 className="mt-1 text-3xl lowercase sm:text-4xl">order <span className="normal-case">{order.number}</span> is confirmed</h1>
           <p className="mt-2 text-sm text-muted">we&apos;ve emailed your confirmation. we&apos;ll pack it with your name on it and email tracking once it ships.</p>
         </header>
       ) : (
