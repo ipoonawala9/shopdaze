@@ -35,6 +35,23 @@ public abstract class ApiTestSupport {
         return new TestClient(mvc, json, freshIp());
     }
 
+    /** A client signed in as a brand-new customer. */
+    protected TestClient signedIn() throws Exception {
+        TestClient c = client();
+        c.post("/api/auth/signup", java.util.Map.of("email", uniqueEmail(), "password", "summer-in-goa-2026", "fullName", "Riya Sharma"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated());
+        return c;
+    }
+
+    /** A signed-in customer whose email is already confirmed (can check out). */
+    protected TestClient verified() throws Exception {
+        TestClient c = signedIn();
+        String body = c.get("/api/account/me").andReturn().getResponse().getContentAsString();
+        String id = json.readTree(body).get("id").asString();
+        jdbc.sql("update users set email_verified_at = now() where id = ?::uuid").param(id).update();
+        return c;
+    }
+
     protected static String uniqueEmail() {
         return "user-" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
     }
