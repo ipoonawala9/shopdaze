@@ -225,7 +225,7 @@ public class CheckoutService {
         if (req.address() == null) {
             throw new BadRequestException("add a delivery address");
         }
-        return req.saveAddress() ? accounts.createAddress(userId, req.address()) : AccountService.normalise(req.address());
+        return req.shouldSaveAddress() ? accounts.createAddress(userId, req.address()) : AccountService.normalise(req.address());
     }
 
     private int weightGrams(UUID userId) {

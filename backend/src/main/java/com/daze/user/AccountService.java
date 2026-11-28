@@ -149,6 +149,6 @@ public class AccountService {
         return new AddressDto(null, TextSanitizer.cleanRequired(req.name(), "name", 80), phone,
                 TextSanitizer.cleanRequired(req.line1(), "address line 1", 120),
                 TextSanitizer.cleanOptional(req.line2(), "address line 2", 120),
-                TextSanitizer.cleanRequired(req.city(), "city", 60), req.state(), req.pincode(), req.isDefault());
+                TextSanitizer.cleanRequired(req.city(), "city", 60), req.state(), req.pincode(), req.defaultAddress());
     }
 }

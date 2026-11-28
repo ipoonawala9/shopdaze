@@ -61,6 +61,14 @@ class AddressOwnershipTest extends ApiTestSupport {
     }
 
     @Test
+    void isDefaultIsOptional() throws Exception {
+        TestClient a = loggedIn();
+        Map<String, Object> body = address(false);
+        body.remove("isDefault");
+        a.post("/api/account/addresses", body).andExpect(status().isCreated()).andExpect(jsonPath("$.isDefault").value(false));
+    }
+
+    @Test
     void invalidPincode400() throws Exception {
         TestClient a = loggedIn();
         for (String pin : new String[] {"012345", "12345", "4000501", "40005a"}) {

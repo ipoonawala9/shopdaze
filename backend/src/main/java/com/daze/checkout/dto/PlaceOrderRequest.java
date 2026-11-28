@@ -12,6 +12,12 @@ public record PlaceOrderRequest(
         @NotNull UUID idempotencyKey,
         UUID addressId,
         @Valid AddressRequest address,
-        boolean saveAddress,
+        Boolean saveAddress,
         @NotNull ShippingMethod shippingMethod,
-        @Size(max = 200) String packagingName) {}
+        @Size(max = 200) String packagingName) {
+
+    /** Optional in the JSON; absent means "don't save". */
+    public boolean shouldSaveAddress() {
+        return Boolean.TRUE.equals(saveAddress);
+    }
+}

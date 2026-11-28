@@ -1,6 +1,5 @@
 package com.daze.support;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 import jakarta.servlet.http.Cookie;
 import org.springframework.http.MediaType;
@@ -10,7 +9,12 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import tools.jackson.databind.json.JsonMapper;
 
-/** A browser-like client: one client IP, carries the session cookie between calls, sends CSRF. */
+/**
+ * A browser-like client: one client IP, carries the session cookie between calls, and does CSRF the
+ * real way (fetches the XSRF-TOKEN cookie from /api/csrf and echoes it in X-XSRF-TOKEN). Spring
+ * Security's csrf() test helper isn't used: it swaps the token store inside the shared filter chain,
+ * which leaks into later tests.
+ */
 public final class TestClient {
 
     public static final String PROXY_SECRET = "test-proxy-secret-0123456789abcdef0123456789";
@@ -19,6 +23,7 @@ public final class TestClient {
     private final JsonMapper json;
     private final String ip;
     private Cookie session;
+    private Cookie xsrf;
 
     public TestClient(MockMvc mvc, JsonMapper json, String ip) {
         this.mvc = mvc;
@@ -58,14 +63,31 @@ public final class TestClient {
     }
 
     private ResultActions perform(MockHttpServletRequestBuilder b) throws Exception {
-        b.header("X-Daze-Proxy-Secret", PROXY_SECRET).header("X-Daze-Client-IP", ip).with(csrf());
-        if (session != null) {
-            b.cookie(session);
+        boolean unsafe = !java.util.Set.of("GET", "HEAD", "OPTIONS").contains(b.buildRequest(new org.springframework.mock.web.MockServletContext()).getMethod());
+        if (unsafe && xsrf == null) {
+            send(MockMvcRequestBuilders.get("/api/csrf"));
         }
+        if (unsafe && xsrf != null) {
+            b.header("X-XSRF-TOKEN", xsrf.getValue());
+        }
+        return send(b);
+    }
+
+    private ResultActions send(MockHttpServletRequestBuilder b) throws Exception {
+        b.header("X-Daze-Proxy-Secret", PROXY_SECRET).header("X-Daze-Client-IP", ip);
+        java.util.List<Cookie> cookies = new java.util.ArrayList<>();
+        if (session != null) cookies.add(session);
+        if (xsrf != null) cookies.add(xsrf);
+        if (!cookies.isEmpty()) b.cookie(cookies.toArray(Cookie[]::new));
         ResultActions result = mvc.perform(b);
-        Cookie returned = result.andReturn().getResponse().getCookie("DAZE_SESSION");
+        var response = result.andReturn().getResponse();
+        Cookie returned = response.getCookie("DAZE_SESSION");
         if (returned != null) {
             session = returned.getMaxAge() == 0 || returned.getValue().isEmpty() ? null : returned;
+        }
+        Cookie token = response.getCookie("XSRF-TOKEN");
+        if (token != null) {
+            xsrf = token.getMaxAge() == 0 || token.getValue().isEmpty() ? null : token;
         }
         return result;
     }
