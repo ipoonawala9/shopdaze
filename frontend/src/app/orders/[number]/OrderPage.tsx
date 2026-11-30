@@ -55,7 +55,7 @@ export function OrderPage({ number, celebrate }: { number: string; celebrate: bo
         <h1 className="mb-8 text-4xl lowercase">your order</h1>
       )}
       {notice && <p role="status" className="mb-6 rounded-2xl bg-blush px-5 py-3 text-sm text-pink-deep">{notice}</p>}
-      <OrderDetailView order={order} onRetryPayment={retry} />
+      <OrderDetailView order={order} onRetryPayment={retry} onExchangeRequested={() => void load()} />
     </>
   );
 }

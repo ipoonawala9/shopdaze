@@ -5,10 +5,11 @@ import { OrderDetailView } from "./OrderDetailView";
 
 const paid: OrderDetail = {
   number: "DZ-10001", status: "PAID", statusLabel: "confirmed", createdAt: "2026-11-27T10:00:00Z", paidAt: "2026-11-27T10:05:00Z",
-  items: [{ slug: "avocado-set", name: "Avocado Set", size: "M", image: null, qty: 2, unitPrice: 127400, lineTotal: 254800 }],
+  items: [{ id: "11111111-1111-1111-1111-111111111111", slug: "avocado-set", name: "Avocado Set", size: "M", image: null, qty: 2,
+    unitPrice: 127400, lineTotal: 254800, exchange: { eligible: false, deadline: null, status: null, requestedSize: null, qty: null, note: null } }],
   subtotal: 254800, shipping: 9900, total: 264700, shippingMethod: "STANDARD", packagingName: "Riya",
   shipTo: { name: "Riya Sharma", phone: "9284830809", line1: "12 Rose Villa", line2: null, city: "Mumbai", state: "Maharashtra", pincode: "400050" },
-  receiptAvailable: true, canRetryPayment: false, paymentReference: "pay_1", tracking: null,
+  receiptAvailable: true, canRetryPayment: false, paymentReference: "pay_1", tracking: null, kind: "SALE",
 };
 
 describe("OrderDetailView", () => {

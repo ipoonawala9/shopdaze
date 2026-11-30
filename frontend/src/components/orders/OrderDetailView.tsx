@@ -1,11 +1,14 @@
 import Image from "next/image";
 import { PaperTag } from "@/components/brand/PaperTag";
+import { ItemExchange } from "./ItemExchange";
 import { TrackingTimeline } from "./TrackingTimeline";
 import { SITE } from "@/lib/site";
 import { formatDate, formatPaise } from "@/lib/format";
 import type { OrderDetail } from "@/lib/orders";
 
-export function OrderDetailView({ order, onRetryPayment }: { order: OrderDetail; onRetryPayment?: () => void }) {
+export function OrderDetailView({ order, onRetryPayment, onExchangeRequested }: {
+  order: OrderDetail; onRetryPayment?: () => void; onExchangeRequested?: () => void;
+}) {
   const a = order.shipTo;
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_320px]">
@@ -15,6 +18,14 @@ export function OrderDetailView({ order, onRetryPayment }: { order: OrderDetail;
           <span className="text-muted">placed {formatDate(order.createdAt)}</span>
           <span className="rounded-full bg-blush px-3 py-0.5 text-xs text-pink-deep">{order.statusLabel}</span>
         </div>
+
+        {order.kind === "EXCHANGE" && (
+          <p className="rounded-2xl bg-blush px-5 py-4 text-sm">
+            {order.status === "AWAITING_RETURN"
+              ? "this is your size exchange. we'll ship your new size as soon as your return reaches us."
+              : "this is your size exchange — nothing to pay."}
+          </p>
+        )}
 
         {(order.status === "REFUNDED" || order.status === "NEEDS_ATTENTION") && (
           <p className="rounded-2xl bg-blush px-5 py-4 text-sm">
@@ -35,6 +46,7 @@ export function OrderDetailView({ order, onRetryPayment }: { order: OrderDetail;
                 <div>
                   <p className="font-medium">{i.name}</p>
                   <p className="text-muted">size {i.size} · qty {i.qty}</p>
+                  <ItemExchange orderNumber={order.number} item={i} onRequested={onExchangeRequested ?? (() => {})} />
                 </div>
                 <p>{formatPaise(i.lineTotal)}</p>
               </div>

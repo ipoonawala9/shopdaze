@@ -26,11 +26,25 @@ export type Tracking = {
 };
 export type TrackingView = { orderNumber: string; statusLabel: string; placedAt: string; deliveryCity: string; tracking: Tracking | null };
 
-export type OrderSummary = { number: string; status: string; statusLabel: string; createdAt: string; total: number; itemCount: number; firstImage: string | null };
+export type OrderSummary = {
+  number: string; status: string; statusLabel: string; createdAt: string; total: number; itemCount: number; firstImage: string | null;
+  kind: OrderKind;
+};
+export type OrderKind = "SALE" | "EXCHANGE";
+export type ExchangeStatus = "REQUESTED" | "APPROVED" | "REJECTED" | "RECEIVED" | "CANCELLED";
+/** Exchange state for one order line: whether a request can be made now, and the latest request. */
+export type ItemExchangeState = {
+  eligible: boolean; deadline: string | null; status: ExchangeStatus | null; requestedSize: string | null; qty: number | null; note: string | null;
+};
+export type OrderItem = {
+  id: string; slug: string; name: string; size: string; image: string | null; qty: number; unitPrice: number; lineTotal: number;
+  exchange: ItemExchangeState | null;
+};
 export type OrderDetail = {
   number: string; status: string; statusLabel: string; createdAt: string; paidAt: string | null;
-  items: { slug: string; name: string; size: string; image: string | null; qty: number; unitPrice: number; lineTotal: number }[];
+  items: OrderItem[];
   subtotal: number; shipping: number; total: number; shippingMethod: ShippingMethod; packagingName: string;
   shipTo: { name: string; phone: string; line1: string; line2: string | null; city: string; state: string; pincode: string };
   receiptAvailable: boolean; canRetryPayment: boolean; paymentReference: string | null; tracking: Tracking | null;
+  kind: OrderKind;
 };
