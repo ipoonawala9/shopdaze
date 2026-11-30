@@ -49,6 +49,12 @@ public class TestBeans {
 
     @Bean
     @Primary
+    FakeDelhiveryClient fakeDelhiveryClient() {
+        return new FakeDelhiveryClient();
+    }
+
+    @Bean
+    @Primary
     FakeRazorpayClient fakeRazorpayClient() {
         return new FakeRazorpayClient();
     }

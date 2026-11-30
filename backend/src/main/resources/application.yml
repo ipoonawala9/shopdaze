@@ -52,3 +52,7 @@ daze:
     key-id: ${RAZORPAY_KEY_ID:}
     key-secret: ${RAZORPAY_KEY_SECRET:}
     webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+  delhivery:
+    base-url: ${DELHIVERY_BASE_URL:https://staging-express.delhivery.com}
+    token: ${DELHIVERY_TOKEN:}
+    webhook-token: ${DELHIVERY_WEBHOOK_TOKEN:}
