@@ -18,6 +18,7 @@ class TestShippingControllerProfileTest extends ApiTestSupport {
     void notRegisteredOutsideE2eProfile() throws Exception {
         assertThat(context.getBeanNamesForType(TestShippingController.class)).isEmpty();
         assertThat(context.getBeanNamesForType(E2eDelhiveryClient.class)).isEmpty();
+        assertThat(context.containsBean("e2eStockReset")).isFalse();
         client().post("/api/test/orders/DZ-10001/ship", Map.of()).andExpect(status().isNotFound());
     }
 }
