@@ -7,6 +7,7 @@ import com.daze.settings.SettingsService;
 import com.daze.settings.ShippingSettings;
 import com.daze.shipping.DelhiveryClient;
 import com.daze.shipping.DelhiveryClient.ShipmentRequest;
+import com.daze.shipping.DelhiveryRejectedException;
 import com.daze.shipping.ShippingMethod;
 import com.daze.shipping.ShippingUnavailableException;
 import java.sql.Timestamp;
@@ -89,27 +90,68 @@ public class ShipmentService {
         if (start.existing() != null) {
             return start.existing();
         }
+        ShippingSettings s = settings.shipping();
+        if (s.pickupLocation() == null || s.pickupLocation().isBlank()) {
+            String reason = "set the delhivery pickup location first";
+            tx.executeWithoutResult(status -> markFailed(start.shipmentId(), reason, clock.instant()));
+            throw new ShippingUnavailableException(reason);
+        }
         String waybill;
         try {
-            ShippingSettings s = settings.shipping();
-            if (s.pickupLocation() == null || s.pickupLocation().isBlank()) {
-                throw new ShippingUnavailableException("set the delhivery pickup location first");
-            }
             waybill = delhivery.createShipment(request(orderNumber, start.orderId(), s));
-        } catch (RuntimeException e) {
-            String reason = e instanceof com.daze.common.ApiException ? e.getMessage() : "unexpected error";
-            tx.executeWithoutResult(status -> markFailed(start.shipmentId(), reason, clock.instant()));
-            if (!(e instanceof com.daze.common.ApiException)) {
-                log.error("shipment creation failed: {}", e.getClass().getSimpleName());
-            }
+        } catch (DelhiveryRejectedException e) {
+            tx.executeWithoutResult(status -> markFailed(start.shipmentId(), e.getMessage(), clock.instant()));
             throw e;
+        } catch (RuntimeException e) {
+            // A timeout or error doesn't mean Delhivery didn't create it: retrying blindly could make a second
+            // waybill or be refused as a duplicate. Whoever retries must look in Delhivery One first.
+            String reason = "delhivery didn't confirm this shipment — check Delhivery One for " + orderNumber + " before trying again";
+            log.warn("delhivery create for {} unconfirmed: {}", orderNumber, e.getClass().getSimpleName());
+            tx.executeWithoutResult(status -> markFailed(start.shipmentId(), reason, clock.instant()));
+            throw new ShippingUnavailableException(reason);
         }
-        tx.executeWithoutResult(status -> jdbc.sql("""
+        Integer updated = tx.execute(status -> jdbc.sql("""
                         update shipments set status = 'MANIFESTED', waybill = :wb, carrier_status = 'Manifested', updated_at = :now
-                        where id = :id""")
+                        where id = :id and status = 'CREATING'""")
                 .param("wb", waybill).param("now", Timestamp.from(clock.instant())).param("id", start.shipmentId()).update());
+        if (updated == null || updated == 0) {
+            // This attempt was given up on (marked interrupted) while Delhivery was still answering.
+            log.error("delhivery created waybill {} for {} after the attempt was abandoned", waybill, orderNumber);
+            throw new ConflictException("delhivery created waybill " + waybill + " for " + orderNumber
+                    + " after this attempt was abandoned — check Delhivery One and record it if the other shipment isn't the one to keep");
+        }
         flag.markActive();
         return new ShipmentView(orderNumber, "MANIFESTED", waybill, null);
+    }
+
+    /**
+     * Records a waybill that already exists in Delhivery One (e.g. after an unconfirmed create) without
+     * calling Delhivery again. The order must be paid and have no live shipment.
+     */
+    public ShipmentView recordExisting(String orderNumber, String waybill) {
+        String wb = waybill == null ? "" : waybill.strip();
+        if (wb.isEmpty() || wb.length() > 40 || !wb.matches("[A-Za-z0-9-]+")) {
+            throw new BadRequestException("enter the waybill number from Delhivery One");
+        }
+        Instant now = clock.instant();
+        tx.executeWithoutResult(status -> {
+            record Ord(UUID id, String status) {}
+            Ord order = jdbc.sql("select id, status from orders where number = :n for update").param("n", orderNumber)
+                    .query((rs, i) -> new Ord(rs.getObject("id", UUID.class), rs.getString("status")))
+                    .optional().orElseThrow(NotFoundException::new);
+            if (!"PAID".equals(order.status())) {
+                throw new ConflictException("only paid orders can be shipped");
+            }
+            if (liveShipment(order.id(), true).isPresent()) {
+                throw new ConflictException("this order already has a shipment");
+            }
+            jdbc.sql("""
+                            insert into shipments (order_id, status, waybill, carrier_status, created_at, updated_at)
+                            values (:o, 'MANIFESTED', :wb, 'Manifested', :now, :now)""")
+                    .param("o", order.id()).param("wb", wb).param("now", Timestamp.from(now)).update();
+        });
+        flag.markActive();
+        return new ShipmentView(orderNumber, "MANIFESTED", wb, null);
     }
 
     /** The printable Delhivery label for the order's live shipment. */

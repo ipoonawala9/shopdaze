@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { SizeSelector } from "@/components/product/SizeSelector";
 import { FormError } from "@/components/ui/Field";
 import { Modal } from "@/components/ui/Modal";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -42,17 +43,10 @@ export function ExchangeDialog({ open, onClose, orderNumber, item, onRequested }
     <Modal open={open} onClose={onClose} title="request a size exchange">
       <form onSubmit={onSubmit} className="space-y-5 text-sm">
         <p className="text-muted">{item.name} · you have size {item.size}</p>
-        <fieldset>
-          <legend className="mb-2 lowercase">new size</legend>
-          <div className="flex gap-2">
-            {SIZES.filter((s) => s !== item.size).map((s) => (
-              <label key={s} className={`flex h-11 w-14 cursor-pointer items-center justify-center rounded-full border ${size === s ? "border-ink bg-ink text-cream" : "border-line bg-white hover:border-ink"}`}>
-                <input type="radio" name="exchange-size" value={s} checked={size === s} onChange={() => setSize(s)} className="sr-only" aria-label={s} />
-                {s}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <div>
+          <p className="mb-2 lowercase">new size</p>
+          <SizeSelector sizes={SIZES.filter((s) => s !== item.size).map((s) => ({ size: s, inStock: true }))} value={size} onChange={setSize} />
+        </div>
         {item.qty > 1 && (
           <div>
             <label htmlFor="exchange-qty" className="mb-1.5 block lowercase">how many</label>

@@ -70,6 +70,15 @@ https://<render-host>/api/webhooks/delhivery/<DELHIVERY_WEBHOOK_TOKEN>
 The API doesn't trust the push itself. It reads which waybills changed, then fetches their tracking from
 Delhivery. Without the webhook, the 2-hourly poll still keeps tracking up to date.
 
+## When a shipment says "delhivery didn't confirm"
+
+When Delhivery times out or errors while creating a shipment, Delhivery may still have created it. The
+shipment is marked failed with that message.
+
+Before trying again, search Delhivery One for the order number:
+- **If it's there**, record its waybill with `ShipmentService.recordExisting(orderNumber, waybill)`. Plan 4's admin adds a button for this. Creating it again could make a second waybill or be refused as a duplicate.
+- **If it isn't there**, create the shipment again.
+
 ## Go-live checklist
 
 - [ ] Live token in `DELHIVERY_TOKEN`; `DELHIVERY_BASE_URL=https://track.delhivery.com`.

@@ -53,6 +53,15 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /** Caps webhook bodies (64 KB) before anything buffers them; webhooks skip the proxy secret and CSRF. */
+    @Bean
+    FilterRegistrationBean<WebhookBodyLimitFilter> webhookBodyLimitFilter(ProblemWriter problems) {
+        FilterRegistrationBean<WebhookBodyLimitFilter> reg = new FilterRegistrationBean<>(new WebhookBodyLimitFilter(problems, 64 * 1024));
+        reg.addUrlPatterns("/api/webhooks/*");
+        reg.setOrder(Ordered.HIGHEST_PRECEDENCE + 5);
+        return reg;
+    }
+
     @Bean
     FilterRegistrationBean<ProxySecretFilter> proxySecretFilter(DazeProperties props, ProblemWriter problems) {
         FilterRegistrationBean<ProxySecretFilter> reg = new FilterRegistrationBean<>(new ProxySecretFilter(props, problems));

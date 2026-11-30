@@ -192,4 +192,46 @@ class ShipmentServiceTest extends ApiTestSupport {
         shipments.create(number);
         assertThat(flag.isActive()).isTrue();
     }
+
+    @Test
+    void unconfirmedCreateTellsAdminToCheckDelhivery() throws Exception {
+        String number = paidOrder("avocado-set", "S", 1);
+        delhivery.createFailureOnce.set(new ShippingUnavailableException());
+        assertThatThrownBy(() -> shipments.create(number))
+                .isInstanceOf(ShippingUnavailableException.class)
+                .hasMessage("delhivery didn't confirm this shipment — check Delhivery One for " + number + " before trying again");
+        assertThat(jdbc.sql("select failure_reason from shipments s join orders o on o.id = s.order_id where o.number = :n and s.status = 'FAILED'")
+                .param("n", number).query(String.class).single()).contains("check Delhivery One");
+    }
+
+    @Test
+    void lateCompletionDoesNotOverwriteRecoveredRow() throws Exception {
+        String number = paidOrder("lemonade-set", "L", 1);
+        delhivery.createDelayMs = 600;
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            Future<Object> first = pool.submit(() -> { try { return shipments.create(number); } catch (ConflictException e) { return e; } });
+            Thread.sleep(150);
+            clock.advance(Duration.ofMinutes(3)); // the first attempt now looks abandoned
+            ShipmentView second = shipments.create(number);
+            Object late = first.get();
+            assertThat(late).isInstanceOf(ConflictException.class);
+            assertThat(((ConflictException) late).getMessage()).contains("record it");
+            assertThat(second.status()).isEqualTo("MANIFESTED");
+        }
+        assertThat(jdbc.sql("select count(*) from shipments s join orders o on o.id = s.order_id where o.number = :n and s.status = 'MANIFESTED'")
+                .param("n", number).query(Long.class).single()).isEqualTo(1);
+    }
+
+    @Test
+    void recordExistingWaybill() throws Exception {
+        String number = paidOrder("cherry-berry-top", "M", 1);
+        flag.clear();
+        ShipmentView view = shipments.recordExisting(number, " 9876543210987 ");
+        assertThat(view.status()).isEqualTo("MANIFESTED");
+        assertThat(view.waybill()).isEqualTo("9876543210987");
+        assertThat(flag.isActive()).isTrue();
+        assertThat(delhivery.createCalls.get()).isZero();
+        assertThatThrownBy(() -> shipments.recordExisting(number, "1111111111111")).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> shipments.recordExisting(number, " ")).isInstanceOf(BadRequestException.class);
+    }
 }

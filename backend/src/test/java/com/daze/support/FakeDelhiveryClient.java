@@ -22,6 +22,8 @@ public class FakeDelhiveryClient implements DelhiveryClient {
     public final Map<ShippingMethod, RuntimeException> chargesFailure = new ConcurrentHashMap<>();
     public final AtomicReference<RuntimeException> createFailureOnce = new AtomicReference<>();
     public volatile long createDelayMs;
+    public volatile long serviceabilityDelayMs;
+    public final Map<ShippingMethod, Long> chargesDelayMs = new ConcurrentHashMap<>();
     public final Map<String, TrackingSnapshot> tracking = new ConcurrentHashMap<>();
     public volatile RuntimeException trackFailure;
     public volatile int trackFailuresRemaining;
@@ -49,6 +51,8 @@ public class FakeDelhiveryClient implements DelhiveryClient {
         chargesFailure.clear();
         createFailureOnce.set(null);
         createDelayMs = 0;
+        serviceabilityDelayMs = 0;
+        chargesDelayMs.clear();
         tracking.clear();
         trackFailure = null;
         trackFailuresRemaining = 0;
@@ -70,6 +74,7 @@ public class FakeDelhiveryClient implements DelhiveryClient {
     public Optional<Serviceability> serviceability(String pincode) {
         note();
         serviceabilityCalls.incrementAndGet();
+        sleep(serviceabilityDelayMs);
         if (serviceabilityFailure != null) throw serviceabilityFailure;
         return serviceability;
     }
@@ -79,6 +84,7 @@ public class FakeDelhiveryClient implements DelhiveryClient {
         note();
         chargesCalls.incrementAndGet();
         lastChargesGrams.set(weightGrams);
+        sleep(chargesDelayMs.getOrDefault(method, 0L));
         RuntimeException failure = chargesFailure.get(method);
         if (failure != null) throw failure;
         return charges.getOrDefault(method, 0L);
@@ -88,13 +94,7 @@ public class FakeDelhiveryClient implements DelhiveryClient {
     public String createShipment(ShipmentRequest req) {
         note();
         createCalls.incrementAndGet();
-        if (createDelayMs > 0) {
-            try {
-                Thread.sleep(createDelayMs);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        sleep(createDelayMs);
         RuntimeException failure = createFailureOnce.getAndSet(null);
         if (failure != null) throw failure;
         lastShipment.set(req);
@@ -123,5 +123,14 @@ public class FakeDelhiveryClient implements DelhiveryClient {
             throw trackFailure;
         }
         return waybills.stream().map(tracking::get).filter(java.util.Objects::nonNull).toList();
+    }
+
+    private static void sleep(long ms) {
+        if (ms <= 0) return;
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

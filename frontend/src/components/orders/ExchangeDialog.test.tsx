@@ -25,10 +25,17 @@ describe("ExchangeDialog", () => {
 
   it("doesn't offer the size they already have", () => {
     render(<ExchangeDialog open onClose={() => {}} orderNumber="DZ-10001" item={item} onRequested={() => {}} />);
-    const sizes = screen.getAllByRole("radio").map((r) => r.getAttribute("value"));
+    const sizes = screen.getAllByRole("radio").map((r) => r.getAttribute("aria-label"));
     expect(sizes).toEqual(["XS", "S", "L"]);
     expect(screen.queryByLabelText("how many")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /exchange policy/ })).toHaveAttribute("href", "/policies/returns-exchanges");
+  });
+
+  it("uses visible, focusable size controls (keyboard focus shows)", () => {
+    render(<ExchangeDialog open onClose={() => {}} orderNumber="DZ-10001" item={item} onRequested={() => {}} />);
+    const l = screen.getByRole("radio", { name: "L" });
+    expect(l.tagName).toBe("BUTTON");
+    expect(l).not.toHaveClass("sr-only");
   });
 
   it("needs a size and a reason before sending", async () => {

@@ -15,6 +15,8 @@ import org.springframework.cache.caffeine.CaffeineCacheManager;
 class DelhiveryShippingQuoterTest {
 
     private final FakeDelhiveryClient client = new FakeDelhiveryClient();
+    private final com.daze.support.TestBeans.MutableClock clock = new com.daze.support.TestBeans.MutableClock();
+    private java.time.Duration deadline = java.time.Duration.ofSeconds(4);
     private ShippingSettings settings = settings(0, null, "400001");
 
     static ShippingSettings settings(long markup, Long threshold, String origin) {
@@ -28,7 +30,8 @@ class DelhiveryShippingQuoterTest {
         CaffeineCacheManager caches = new CaffeineCacheManager();
         caches.registerCustomCache("delhivery-pins", Caffeine.newBuilder().build());
         caches.registerCustomCache("delhivery-rates", Caffeine.newBuilder().build());
-        return new DelhiveryShippingQuoter(client, new DelhiveryProperties("https://x", token, ""), s, new FlatRateShippingQuoter(s), caches);
+        return new DelhiveryShippingQuoter(client, new DelhiveryProperties("https://x", token, ""), s, new FlatRateShippingQuoter(s), caches,
+                clock, deadline);
     }
 
     private static List<Long> fees(List<ShippingOption> options) {
@@ -113,5 +116,46 @@ class DelhiveryShippingQuoterTest {
         settings = settings(0, null, null);
         assertThat(fees(quoter("tok").options("400050", 100, 400))).containsExactly(9900L, 19900L);
         assertThat(client.chargesCalls.get()).isZero();
+    }
+
+    @Test
+    void slowDelhiveryFallsBackWithinDeadline() {
+        deadline = java.time.Duration.ofMillis(300);
+        client.serviceabilityDelayMs = 3000;
+        long start = System.nanoTime();
+        List<ShippingOption> options = quoter("tok").options("400050", 100, 400);
+        long tookMs = (System.nanoTime() - start) / 1_000_000;
+        assertThat(fees(options)).containsExactly(9900L, 19900L);
+        assertThat(tookMs).isLessThan(1500);
+    }
+
+    @Test
+    void outageIsRememberedForAMinute() {
+        client.serviceabilityFailure = new ShippingUnavailableException();
+        DelhiveryShippingQuoter q = quoter("tok");
+        q.options("400050", 100, 400);
+        q.options("400051", 100, 400);
+        assertThat(client.serviceabilityCalls.get()).isEqualTo(1);
+        client.serviceabilityFailure = null;
+        clock.advance(java.time.Duration.ofSeconds(61));
+        assertThat(fees(q.options("400052", 100, 400))).containsExactly(9000L, 18000L);
+    }
+
+    @Test
+    void slowExpressDropsExpressOnly() {
+        deadline = java.time.Duration.ofMillis(400);
+        client.chargesDelayMs.put(ShippingMethod.EXPRESS, 3000L);
+        List<ShippingOption> options = quoter("tok").options("400050", 100, 400);
+        assertThat(options).extracting(ShippingOption::method).containsExactly(ShippingMethod.STANDARD);
+        assertThat(fees(options)).containsExactly(9000L);
+    }
+
+    @Test
+    void zeroStandardRateFallsBackToFlatAndIsNotCached() {
+        client.charges.put(ShippingMethod.STANDARD, 0L);
+        DelhiveryShippingQuoter q = quoter("tok");
+        assertThat(fees(q.options("400050", 100, 400))).containsExactly(9900L, 19900L);
+        client.charges.put(ShippingMethod.STANDARD, 10500L);
+        assertThat(fees(q.options("400050", 100, 400))).containsExactly(10500L, 18000L);
     }
 }
