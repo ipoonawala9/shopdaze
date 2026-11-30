@@ -3,6 +3,8 @@ package com.daze.order;
 import com.daze.common.NotFoundException;
 import com.daze.order.dto.OrderDetail;
 import com.daze.order.dto.OrderSummary;
+import com.daze.shipment.TrackingQuery;
+import com.daze.shipment.dto.Tracking;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -26,22 +28,32 @@ public class OrderQueryService {
 
     private final JdbcClient jdbc;
     private final Clock clock;
+    private final TrackingQuery tracking;
 
-    public OrderQueryService(JdbcClient jdbc, Clock clock) {
+    public OrderQueryService(JdbcClient jdbc, Clock clock, TrackingQuery tracking) {
         this.jdbc = jdbc;
         this.clock = clock;
+        this.tracking = tracking;
+    }
+
+    /** The customer-facing words for an order status. */
+    public static String label(String status) {
+        return LABELS.get(status);
     }
 
     public List<OrderSummary> list(UUID userId) {
         return jdbc.sql("""
                         select o.number, o.status, o.created_at, o.total_paise,
                                (select coalesce(sum(i.qty), 0) from order_items i where i.order_id = o.id) as item_count,
-                               (select i.image_url from order_items i where i.order_id = o.id order by i.product_name, i.size limit 1) as first_image
+                               (select i.image_url from order_items i where i.order_id = o.id order by i.product_name, i.size limit 1) as first_image,
+                               (select s.status from shipments s where s.order_id = o.id and s.status in """ + TrackingQuery.VISIBLE + """
+                                 order by s.created_at desc limit 1) as shipment_status
                         from orders o
                         where o.user_id = :user and o.status not in ('EXPIRED', 'CANCELLED')
                         order by o.created_at desc""")
                 .param("user", userId)
-                .query((rs, i) -> new OrderSummary(rs.getString("number"), rs.getString("status"), LABELS.get(rs.getString("status")),
+                .query((rs, i) -> new OrderSummary(rs.getString("number"), rs.getString("status"),
+                        rs.getString("shipment_status") != null ? Tracking.LABELS.get(rs.getString("shipment_status")) : LABELS.get(rs.getString("status")),
                         rs.getTimestamp("created_at").toInstant(), rs.getLong("total_paise"), rs.getInt("item_count"), rs.getString("first_image")))
                 .list();
     }
@@ -66,7 +78,7 @@ public class OrderQueryService {
                                     rs.getString("ship_line2"), rs.getString("ship_city"), rs.getString("ship_state"), rs.getString("ship_pincode")),
                             "PAID".equals(status), // a refunded order gets no receipt: it would look like proof of payment
                             "PENDING_PAYMENT".equals(status) && expires.isAfter(clock.instant()),
-                            rs.getString("razorpay_payment_id")));
+                            rs.getString("razorpay_payment_id"), null));
                 })
                 .optional()
                 .orElseThrow(NotFoundException::new);
@@ -78,8 +90,10 @@ public class OrderQueryService {
                         rs.getString("image_url"), rs.getInt("qty"), rs.getLong("unit_price_paise"), rs.getLong("line_total_paise")))
                 .list();
         OrderDetail d = head.detail();
-        return new OrderDetail(d.number(), d.status(), d.statusLabel(), d.createdAt(), d.paidAt(), items, d.subtotal(), d.shipping(),
-                d.total(), d.shippingMethod(), d.packagingName(), d.shipTo(), d.receiptAvailable(), d.canRetryPayment(), d.paymentReference());
+        Tracking t = tracking.forOrder(head.id()).orElse(null);
+        return new OrderDetail(d.number(), d.status(), t != null ? t.statusLabel() : d.statusLabel(), d.createdAt(), d.paidAt(), items,
+                d.subtotal(), d.shipping(), d.total(), d.shippingMethod(), d.packagingName(), d.shipTo(), d.receiptAvailable(),
+                d.canRetryPayment(), d.paymentReference(), t);
     }
 
     public String contactEmail(UUID userId, String number) {

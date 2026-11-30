@@ -26,7 +26,8 @@ public class SecurityConfig {
                 new RateLimitRule(HttpMethod.GET, "/api/search/suggest", new RateLimitPolicy("suggest", 30, Duration.ofMinutes(1))),
                 new RateLimitRule(HttpMethod.POST, "/api/newsletter", new RateLimitPolicy("newsletter", 5, Duration.ofHours(1))),
                 new RateLimitRule(HttpMethod.GET, "/api/shipping/check", new RateLimitPolicy("delivery-check", 20, Duration.ofMinutes(1))),
-                new RateLimitRule(HttpMethod.POST, "/api/webhooks/delhivery/*", new RateLimitPolicy("delhivery-webhook", 120, Duration.ofMinutes(1))));
+                new RateLimitRule(HttpMethod.POST, "/api/webhooks/delhivery/*", new RateLimitPolicy("delhivery-webhook", 120, Duration.ofMinutes(1))),
+                new RateLimitRule(HttpMethod.POST, "/api/track", new RateLimitPolicy("track", 10, Duration.ofMinutes(15))));
     }
 
     @Bean

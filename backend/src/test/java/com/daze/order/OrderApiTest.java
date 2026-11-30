@@ -21,6 +21,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 class OrderApiTest extends ApiTestSupport {
 
+    @Autowired com.daze.shipment.ShipmentService shipments;
+    @Autowired com.daze.shipment.ShipmentTracker tracker;
+    @Autowired com.daze.support.FakeDelhiveryClient delhivery;
+    @Autowired com.daze.settings.SettingsService settings;
+    @Autowired org.springframework.cache.CacheManager caches;
     @Autowired OrderExpiryJob expiry;
     @Autowired OrderExpiryFlag flag;
     @Autowired MutableClock clock;
@@ -53,6 +58,51 @@ class OrderApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$[0].firstImage").value("/products/cherry-berry-top/1.webp"))
                 .andExpect(jsonPath("$[1].number").value(first.number()))
                 .andExpect(jsonPath("$[*].number").value(not(hasItem(abandoned.number()))));
+    }
+
+    @Test
+    void noTrackingBeforeShipment() throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, "avocado-set", "M", 1);
+        Checkouts.pay(c, placed);
+        c.get("/api/account/orders/" + placed.number()).andExpect(status().isOk()).andExpect(jsonPath("$.tracking").doesNotExist());
+    }
+
+    @Test
+    void detailIncludesTrackingAfterShipment() throws Exception {
+        com.daze.support.LiveShipping.on(jdbc, settings, caches, delhivery);
+        try {
+            TestClient c = verified();
+            var placed = Checkouts.place(c, json, "avocado-set", "M", 1);
+            Checkouts.pay(c, placed);
+            String waybill = shipments.create(placed.number()).waybill();
+            tracker.apply(com.daze.support.Shipping.inTransit(waybill, java.time.Instant.parse("2026-12-02T08:35:10Z")));
+            c.get("/api/account/orders/" + placed.number())
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.statusLabel").value("on its way"))
+                    .andExpect(jsonPath("$.tracking.status").value("IN_TRANSIT"))
+                    .andExpect(jsonPath("$.tracking.statusLabel").value("on its way"))
+                    .andExpect(jsonPath("$.tracking.waybill").value(waybill))
+                    .andExpect(jsonPath("$.tracking.shippedAt").value("2026-12-02T08:35:10Z"))
+                    .andExpect(jsonPath("$.tracking.events[0].location").value("Mumbai_Hub (Maharashtra)"));
+        } finally {
+            com.daze.support.LiveShipping.off(jdbc, settings, caches, delhivery);
+        }
+    }
+
+    @Test
+    void listShowsShipmentLabel() throws Exception {
+        com.daze.support.LiveShipping.on(jdbc, settings, caches, delhivery);
+        try {
+            TestClient c = verified();
+            var placed = Checkouts.place(c, json, "avocado-set", "M", 1);
+            Checkouts.pay(c, placed);
+            String waybill = shipments.create(placed.number()).waybill();
+            tracker.apply(com.daze.support.Shipping.delivered(waybill, java.time.Instant.now()));
+            c.get("/api/account/orders").andExpect(jsonPath("$[0].statusLabel").value("delivered"));
+        } finally {
+            com.daze.support.LiveShipping.off(jdbc, settings, caches, delhivery);
+        }
     }
 
     @Test
