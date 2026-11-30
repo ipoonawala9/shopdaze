@@ -50,6 +50,29 @@ class OrderEmailsTest extends ApiTestSupport {
     }
 
     @Test
+    void shippedEmailHasWaybillAndLink() throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, "avocado-set", "S", 1);
+        orderEmails.sendShipped(orderId(placed.number()), "1234567890123");
+        EmailMessage m = emails.latestTo(Checkouts.email(c, json)).orElseThrow();
+        assertThat(m.subject()).isEqualTo("your dazé order " + placed.number() + " is on its way ✿");
+        assertThat(m.html()).contains("1234567890123", "http://localhost:3000/orders/" + placed.number());
+        assertThat(m.text()).contains("1234567890123");
+    }
+
+    @Test
+    void deliveredEmailOffersExchangeUntilDeadline() throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, "avocado-set", "S", 1);
+        orderEmails.sendDelivered(orderId(placed.number()), java.time.Instant.parse("2026-12-03T13:10:00Z"));
+        EmailMessage m = emails.latestTo(Checkouts.email(c, json)).orElseThrow();
+        assertThat(m.subject()).isEqualTo("your dazé order " + placed.number() + " has arrived ✿");
+        assertThat(m.html()).contains("wrong size?", "3 dec, 6:40 pm");
+        orderEmails.sendDelivered(orderId(placed.number()), null);
+        assertThat(emails.latestTo(Checkouts.email(c, json)).orElseThrow().html()).doesNotContain("wrong size?");
+    }
+
+    @Test
     void htmlEscapesUserText() throws Exception {
         TestClient c = verified();
         var placed = Checkouts.place(c, json, "cherry-berry-top", "L", 1, "<b>x</b>");

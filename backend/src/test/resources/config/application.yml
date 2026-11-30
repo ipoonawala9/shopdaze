@@ -8,5 +8,6 @@ daze:
     webhook-secret: test_webhook_secret
   delhivery:
     token: tok_test
+    webhook-token: whk_test_token_000000000000
   scheduling:
     enabled: false

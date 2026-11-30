@@ -34,6 +34,15 @@ public class OrderEmails {
         email.send(templates.orderRefunded(load(orderId), reason));
     }
 
+    public void sendShipped(UUID orderId, String waybill) {
+        email.send(templates.orderShipped(load(orderId), waybill));
+    }
+
+    /** {@code exchangeDeadline} null for orders that can't be exchanged (replacements). */
+    public void sendDelivered(UUID orderId, java.time.Instant exchangeDeadline) {
+        email.send(templates.orderDelivered(load(orderId), exchangeDeadline));
+    }
+
     private OrderEmailData load(UUID orderId) {
         List<OrderEmailData.Line> lines = jdbc.sql("select product_name, size, qty, line_total_paise from order_items where order_id = :id order by product_name, size")
                 .param("id", orderId)

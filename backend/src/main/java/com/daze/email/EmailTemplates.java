@@ -51,6 +51,31 @@ public class EmailTemplates {
         return render(d.to(), "we've refunded your dazé order " + d.orderNumber(), "order-refunded", v, text);
     }
 
+    public EmailMessage orderShipped(OrderEmailData d, String waybill) {
+        Map<String, Object> v = new java.util.HashMap<>(vars(d));
+        v.put("waybill", waybill);
+        String text = "hi " + d.firstName() + ",\n\nyour order " + d.orderNumber() + " is on its way. delhivery tracking number: "
+                + waybill + "\n\nfollow it here: " + d.orderUrl();
+        return render(d.to(), "your dazé order " + d.orderNumber() + " is on its way ✿", "order-shipped", v, text);
+    }
+
+    /** {@code exchangeDeadline} null = no exchange offer (replacement orders). */
+    public EmailMessage orderDelivered(OrderEmailData d, java.time.Instant exchangeDeadline) {
+        Map<String, Object> v = new java.util.HashMap<>(vars(d));
+        String deadline = exchangeDeadline == null ? null : formatIst(exchangeDeadline);
+        v.put("deadline", deadline);
+        String text = "hi " + d.firstName() + ",\n\nyour order " + d.orderNumber() + " has arrived. we hope you love it."
+                + (deadline == null ? "" : "\n\nwrong size? you can request a size exchange from your order page until " + deadline + ".")
+                + "\n\n" + d.orderUrl();
+        return render(d.to(), "your dazé order " + d.orderNumber() + " has arrived ✿", "order-delivered", v, text);
+    }
+
+    /** e.g. "3 dec, 6:40 pm" in India time. */
+    public static String formatIst(java.time.Instant at) {
+        return java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a", java.util.Locale.ENGLISH)
+                .withZone(java.time.ZoneId.of("Asia/Kolkata")).format(at).toLowerCase(java.util.Locale.ROOT);
+    }
+
     private static Map<String, Object> vars(OrderEmailData d) {
         List<Map<String, Object>> lines = d.lines().stream()
                 .map(l -> Map.<String, Object>of("name", l.name(), "size", l.size(), "qty", l.qty(), "total", Money.format(l.lineTotal())))
