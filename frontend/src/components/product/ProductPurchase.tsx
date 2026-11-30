@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useBagDrawer, useCart } from "@/lib/cart-store";
 import type { ProductDetail, Size } from "@/lib/types";
+import { DeliveryCheck } from "./DeliveryCheck";
 import { SizeChartButton } from "./SizeChartModal";
 import { SizeSelector } from "./SizeSelector";
 
@@ -31,6 +32,7 @@ export function ProductPurchase({ product }: { product: ProductDetail }) {
       >
         {product.soldOut ? "sold out" : size ? "add to bag" : "choose a size"}
       </button>
+      <DeliveryCheck slug={product.slug} />
     </div>
   );
 }

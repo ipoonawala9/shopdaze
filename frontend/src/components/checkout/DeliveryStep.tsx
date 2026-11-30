@@ -3,7 +3,12 @@
 import { formatPaise } from "@/lib/format";
 import type { ShippingMethod, ShippingOption } from "@/lib/orders";
 
-export function DeliveryStep({ options, value, onChange }: { options: ShippingOption[]; value: ShippingMethod; onChange(m: ShippingMethod): void }) {
+export function DeliveryStep({ options, value, onChange, undeliverable }: {
+  options: ShippingOption[]; value: ShippingMethod; onChange(m: ShippingMethod): void; undeliverable?: string | null;
+}) {
+  if (undeliverable) {
+    return <p role="alert" className="rounded-2xl bg-blush px-4 py-3 text-sm text-pink-deep">we can&apos;t deliver to {undeliverable} yet — choose or add another address</p>;
+  }
   if (!options.length) return <p className="text-sm text-muted">choose an address to see delivery options.</p>;
   return (
     <fieldset className="grid gap-3 sm:grid-cols-2">

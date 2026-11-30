@@ -29,6 +29,7 @@ export function CheckoutFlow() {
   const [addressId, setAddressId] = useState<string | null>(null);
   const [method, setMethod] = useState<ShippingMethod>("STANDARD");
   const [quote, setQuote] = useState<CheckoutQuote | null>(null);
+  const [undeliverable, setUndeliverable] = useState<string | null>(null);
   const [packagingName, setPackagingName] = useState(() => firstName(me?.fullName));
 
   useEffect(() => {
@@ -52,10 +53,21 @@ export function CheckoutFlow() {
     apiFetch<CheckoutQuote>("/api/account/checkout/quote", { json: { addressId, shippingMethod: method } })
       .then((q) => {
         if (cancelled) return;
+        setUndeliverable(null);
         setQuote(q);
         setCart(q.cart);
+        // Delhivery may not offer express to every pincode: fall back to standard.
+        if (!q.shippingOptions.some((o) => o.method === method) && q.shippingOptions.length) setMethod(q.shippingOptions[0].method);
       })
-      .catch(() => !cancelled && setQuote(null));
+      .catch((e) => {
+        if (cancelled) return;
+        setQuote(null);
+        if (e instanceof ApiError && e.status === 409 && e.body?.code === "UNDELIVERABLE") {
+          setUndeliverable(String(e.body.pincode ?? ""));
+        } else if (e instanceof ApiError && e.status === 400 && method === "EXPRESS") {
+          setMethod("STANDARD");
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -90,7 +102,7 @@ export function CheckoutFlow() {
   const verified = me?.emailVerified ?? false;
   const payload = (): PlaceOrderPayload | null =>
     addressId ? { addressId, shippingMethod: method, packagingName: packagingName.trim() } : null;
-  const canPay = verified && ready && !!addressId && !!quote;
+  const canPay = verified && ready && !!addressId && !!quote && !undeliverable;
 
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_380px] lg:items-start">
@@ -111,7 +123,7 @@ export function CheckoutFlow() {
           />
         </Step>
         <Step n={3} title="delivery">
-          <DeliveryStep options={quote?.shippingOptions ?? []} value={method} onChange={setMethod} />
+          <DeliveryStep options={quote?.shippingOptions ?? []} value={method} onChange={setMethod} undeliverable={undeliverable} />
         </Step>
         <Step n={4} title="packaging">
           <PackagingStep value={packagingName} onChange={setPackagingName} />
