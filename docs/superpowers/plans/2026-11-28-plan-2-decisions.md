@@ -59,3 +59,8 @@ Every deliberate deviation from the plan and every review finding, copied from t
 - Task 7: complete (commits fdabd8d..e67e730, tests: bash -c 'cd backend && mvn -q verify > /dev/null 2>&1 && echo BACKEND-VERIFY-PASS' → BACKEND-VERIFY-PASS)
 - Task 8: complete (commits e67e730..00f9a6e, tests: bash -c 'cd frontend && npx vitest run > /dev/null 2>&1 && npm run lint > /dev/null 2>&1 && echo FRONTEND-TESTS-LINT-PASS' → FRONTEND-TESTS-LINT-PASS)
 - Task 9: complete (commits 00f9a6e..421292a, tests: bash -c 'cd frontend && npx vitest run > /dev/null 2>&1 && npx playwright test > /dev/null 2>&1 && echo FRONTEND-UNIT-AND-E2E-PASS' → FRONTEND-UNIT-AND-E2E-PASS)
+
+## After merge
+
+- Post-merge verification on main found a real deadlock: checkout inserts order lines (FK → variant, KEY SHARE) before the stock hold took FOR UPDATE on the same variant, so two shoppers racing for one size could deadlock and one got a 500. The stock lock is now FOR NO KEY UPDATE, which still serialises stock writers but doesn't wait on FK key-share locks. `CheckoutApiTest.lastUnitGoesToOneShopper` failed 5/5 run alone, passes 8/8 after; suite 174/174.
+- The same test's follow-up assumed shopper B lost the race; when B won, B's retry correctly replaced their own pending order and succeeded. It now checks whichever shopper lost.

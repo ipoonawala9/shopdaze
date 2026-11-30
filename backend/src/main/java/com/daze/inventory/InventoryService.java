@@ -125,8 +125,13 @@ public class InventoryService {
         }
     }
 
+    /**
+     * NO KEY UPDATE, not UPDATE: checkout inserts order_items (FK to the variant, which takes KEY SHARE)
+     * before reserving, and a plain FOR UPDATE would wait on another checkout's KEY SHARE while that
+     * checkout waits on ours: a deadlock. NO KEY UPDATE still serialises stock writers on the row.
+     */
     private void lock(Collection<UUID> variantIds) {
-        jdbc.sql("select id from product_variants where id in (:ids) order by id for update")
+        jdbc.sql("select id from product_variants where id in (:ids) order by id for no key update")
                 .param("ids", List.copyOf(variantIds)).query(UUID.class).list();
     }
 

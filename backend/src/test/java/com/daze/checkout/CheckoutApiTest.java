@@ -232,15 +232,19 @@ class CheckoutApiTest extends ApiTestSupport {
         jdbc.sql("update product_variants set stock = 1 where id = ?").param(variant(jdbc, "lemonade-set", "M")).update();
         TestClient a = verifiedWithBag("lemonade-set", "M", 1);
         TestClient b = verifiedWithBag("lemonade-set", "M", 1);
+        TestClient loser;
         CountDownLatch start = new CountDownLatch(1);
         try (var pool = Executors.newFixedThreadPool(2)) {
             Future<Integer> fa = pool.submit(() -> { start.await(); return a.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD")).andReturn().getResponse().getStatus(); });
             Future<Integer> fb = pool.submit(() -> { start.await(); return b.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD")).andReturn().getResponse().getStatus(); });
             start.countDown();
-            assertThat(List.of(fa.get(), fb.get())).containsExactlyInAnyOrder(200, 409);
+            int sa = fa.get(), sb = fb.get();
+            assertThat(List.of(sa, sb)).containsExactlyInAnyOrder(200, 409);
+            loser = sa == 409 ? a : b;
         }
-        // The winner's hold now covers the only unit, so a fresh attempt from either shopper sees it sold out.
-        b.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD"))
+        // The winner's hold now covers the only unit, so the loser's fresh attempt sees it sold out.
+        // (The winner retrying would replace their own pending order, so only the loser is checked.)
+        loser.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.cart.lines[0].problem").value("SOLD_OUT"));
     }
