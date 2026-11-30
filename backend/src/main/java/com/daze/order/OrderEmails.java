@@ -40,7 +40,8 @@ public class OrderEmails {
 
     /** {@code exchangeDeadline} null for orders that can't be exchanged (replacements). */
     public void sendDelivered(UUID orderId, java.time.Instant exchangeDeadline) {
-        email.send(templates.orderDelivered(load(orderId), exchangeDeadline));
+        String kind = jdbc.sql("select kind from orders where id = :id").param("id", orderId).query(String.class).single();
+        email.send(templates.orderDelivered(load(orderId), "SALE".equals(kind) ? exchangeDeadline : null));
     }
 
     private OrderEmailData load(UUID orderId) {

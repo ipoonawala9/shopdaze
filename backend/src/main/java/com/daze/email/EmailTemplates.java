@@ -76,6 +76,49 @@ public class EmailTemplates {
                 .withZone(java.time.ZoneId.of("Asia/Kolkata")).format(at).toLowerCase(java.util.Locale.ROOT);
     }
 
+    public EmailMessage exchangeOps(String to, ExchangeEmailData d) {
+        String text = "new exchange request for " + d.orderNumber() + ": " + d.productName() + " " + d.fromSize() + " → " + d.toSize()
+                + " (qty " + d.qty() + ")\ncustomer: " + d.customerEmail() + "\nreason: " + d.reason();
+        return render(to, "exchange request " + d.orderNumber() + ": " + d.productName() + " " + d.fromSize() + " → " + d.toSize(),
+                "exchange-ops", exchangeVars(d), text);
+    }
+
+    public EmailMessage exchangeReceived(ExchangeEmailData d) {
+        String text = "hi " + d.firstName() + ",\n\nwe've got your request to exchange " + d.productName() + " (size " + d.fromSize()
+                + " → " + d.toSize() + ") from order " + d.orderNumber() + ". we'll review it shortly and email you.";
+        return render(d.customerEmail(), "we've got your exchange request ✿", "exchange-received", exchangeVars(d), text);
+    }
+
+    public EmailMessage exchangeApproved(ExchangeEmailData d) {
+        String text = "hi " + d.firstName() + ",\n\nyour exchange for order " + d.orderNumber() + " is approved: " + d.productName()
+                + " size " + d.fromSize() + " → " + d.toSize() + ".\n\nplease send the item back to:\n"
+                + (d.returnAddress() == null ? "reply to this email and we'll send you the return address." : d.returnAddress())
+                + "\n\nthe item needs to be unworn, unwashed and with all original tags attached. you arrange and pay for the return shipping.";
+        return render(d.customerEmail(), "your exchange is approved ✿", "exchange-approved", exchangeVars(d), text);
+    }
+
+    public EmailMessage exchangeRejected(ExchangeEmailData d) {
+        String text = "hi " + d.firstName() + ",\n\nwe can't approve your exchange request for order " + d.orderNumber() + ": "
+                + d.note() + "\n\nquestions? reply to this email or write to hey.shopdaze@gmail.com.";
+        return render(d.customerEmail(), "about your exchange request for " + d.orderNumber(), "exchange-rejected", exchangeVars(d), text);
+    }
+
+    private static Map<String, Object> exchangeVars(ExchangeEmailData d) {
+        Map<String, Object> v = new java.util.HashMap<>();
+        v.put("name", d.firstName());
+        v.put("number", d.orderNumber());
+        v.put("product", d.productName());
+        v.put("fromSize", d.fromSize());
+        v.put("toSize", d.toSize());
+        v.put("qty", d.qty());
+        v.put("reason", d.reason());
+        v.put("note", d.note());
+        v.put("returnAddress", d.returnAddress());
+        v.put("customerEmail", d.customerEmail());
+        v.put("link", d.orderUrl());
+        return v;
+    }
+
     private static Map<String, Object> vars(OrderEmailData d) {
         List<Map<String, Object>> lines = d.lines().stream()
                 .map(l -> Map.<String, Object>of("name", l.name(), "size", l.size(), "qty", l.qty(), "total", Money.format(l.lineTotal())))

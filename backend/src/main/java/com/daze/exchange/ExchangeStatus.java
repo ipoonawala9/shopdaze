@@ -1,0 +1,4 @@
+package com.daze.exchange;
+
+/** REQUESTED → APPROVED → RECEIVED, or REQUESTED → REJECTED, or APPROVED → CANCELLED. */
+public enum ExchangeStatus { REQUESTED, APPROVED, REJECTED, RECEIVED, CANCELLED }

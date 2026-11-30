@@ -126,6 +126,36 @@ public class InventoryService {
     }
 
     /**
+     * Takes stock straight away (an approved exchange's new size). Counts every open, unexpired hold.
+     * Throws {@link OutOfStockException} and changes nothing if it doesn't fit.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void take(UUID variantId, int qty) {
+        lock(List.of(variantId));
+        record Row(String slug, String size, int free) {}
+        Row row = jdbc.sql("""
+                        select p.slug, v.size, v.stock - coalesce((select sum(r.qty) from stock_reservations r
+                            where r.variant_id = v.id and r.released_at is null and r.consumed_at is null and r.expires_at > :now), 0) as free
+                        from product_variants v join products p on p.id = v.product_id where v.id = :id""")
+                .param("now", now()).param("id", variantId)
+                .query((rs, i) -> new Row(rs.getString("slug"), rs.getString("size"), rs.getInt("free")))
+                .single();
+        if (row.free() < qty) {
+            throw new OutOfStockException(List.of(new StockShortfall(row.slug(), row.size(), qty, Math.max(0, row.free()))));
+        }
+        jdbc.sql("update product_variants set stock = stock - :qty where id = :id").param("qty", qty).param("id", variantId).update();
+        evictCatalogAfterCommit();
+    }
+
+    /** Puts stock back (a received exchange return, or a cancelled approval). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void restock(UUID variantId, int qty) {
+        lock(List.of(variantId));
+        jdbc.sql("update product_variants set stock = stock + :qty where id = :id").param("qty", qty).param("id", variantId).update();
+        evictCatalogAfterCommit();
+    }
+
+    /**
      * NO KEY UPDATE, not UPDATE: checkout inserts order_items (FK to the variant, which takes KEY SHARE)
      * before reserving, and a plain FOR UPDATE would wait on another checkout's KEY SHARE while that
      * checkout waits on ours: a deadlock. NO KEY UPDATE still serialises stock writers on the row.

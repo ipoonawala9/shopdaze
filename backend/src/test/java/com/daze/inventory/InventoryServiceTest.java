@@ -107,4 +107,20 @@ class InventoryServiceTest extends ApiTestSupport {
 
     @SuppressWarnings("unused")
     private static Timestamp ts(Instant i) { return Timestamp.from(i); }
+
+    @Test
+    void takeRespectsOpenHolds() {
+        jdbc.sql("update product_variants set stock = 2 where id = ?").param(avocadoL).update();
+        reserve(order, Map.of(avocadoL, 2));
+        assertThatThrownBy(() -> tx.executeWithoutResult(s -> inventory.take(avocadoL, 1))).isInstanceOf(OutOfStockException.class);
+        assertThat(jdbc.sql("select stock from product_variants where id = ?").param(avocadoL).query(Integer.class).single()).isEqualTo(2);
+        tx.executeWithoutResult(s -> inventory.take(avocadoM, 3));
+        assertThat(jdbc.sql("select stock from product_variants where id = ?").param(avocadoM).query(Integer.class).single()).isEqualTo(7);
+    }
+
+    @Test
+    void restockAdds() {
+        tx.executeWithoutResult(s -> inventory.restock(avocadoL, 2));
+        assertThat(jdbc.sql("select stock from product_variants where id = ?").param(avocadoL).query(Integer.class).single()).isEqualTo(12);
+    }
 }
