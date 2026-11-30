@@ -38,3 +38,31 @@ export async function signupVerified(page: Page, request: APIRequestContext): Pr
   await expect(page.getByText(/your email is confirmed/)).toBeVisible();
   return email;
 }
+
+/** Buys one item through the real checkout (fake payments) and returns the order number. */
+export async function buyOne(page: Page, slug: string, size: string): Promise<string> {
+  await page.goto(`/products/${slug}`);
+  await page.getByRole("radio", { name: size, exact: true }).click();
+  await page.getByRole("button", { name: "add to bag" }).click();
+  await page.getByRole("dialog", { name: /your bag/ }).getByRole("link", { name: "checkout" }).click();
+  await expect(page).toHaveURL(/\/checkout$/);
+  await page.getByLabel("full name").fill("Riya Sharma");
+  await page.getByLabel("mobile number").fill("9284830809");
+  await page.getByLabel("address line 1").fill("12, Rose Villa, Hill Road");
+  await page.getByLabel("city").fill("Mumbai");
+  await page.getByLabel("state").selectOption("Maharashtra");
+  await page.getByLabel("pincode", { exact: true }).fill("400050");
+  await page.getByRole("button", { name: "save address" }).click();
+  await page.getByRole("button", { name: /^pay ₹/ }).click();
+  await expect(page).toHaveURL(/\/orders\/DZ-\d+\?new=1$/);
+  return /\/orders\/(DZ-\d+)/.exec(page.url())![1];
+}
+
+/** POSTs to an e2e-only API route with the browser's CSRF token. */
+export async function testPost(page: Page, path: string, data?: unknown) {
+  await page.request.get("/api/csrf");
+  const xsrf = (await page.context().cookies()).find((c) => c.name === "XSRF-TOKEN")?.value ?? "";
+  const res = await page.request.post(path, { data, headers: { "X-XSRF-TOKEN": xsrf } });
+  expect(res.ok(), `${path} → ${res.status()} ${await res.text()}`).toBeTruthy();
+  return res;
+}

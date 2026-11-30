@@ -27,7 +27,7 @@ test("bag to paid order with receipt", async ({ page, request }) => {
   await page.getByLabel("address line 1").fill("12, Rose Villa, Hill Road");
   await page.getByLabel("city").fill("Mumbai");
   await page.getByLabel("state").selectOption("Maharashtra");
-  await page.getByLabel("pincode").fill("400050");
+  await page.getByLabel("pincode", { exact: true }).fill("400050");
   await page.getByRole("button", { name: "save address" }).click();
 
   const summary = page.locator("aside", { has: page.getByRole("heading", { name: "summary" }) });
