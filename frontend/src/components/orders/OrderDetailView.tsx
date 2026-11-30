@@ -1,5 +1,6 @@
 import Image from "next/image";
 import { PaperTag } from "@/components/brand/PaperTag";
+import { TrackingTimeline } from "./TrackingTimeline";
 import { SITE } from "@/lib/site";
 import { formatDate, formatPaise } from "@/lib/format";
 import type { OrderDetail } from "@/lib/orders";
@@ -50,7 +51,11 @@ export function OrderDetailView({ order, onRetryPayment }: { order: OrderDetail;
         <div className="text-sm">
           <h2 className="mb-1 text-lg lowercase">delivering to</h2>
           <p className="text-muted">{a.name}<br />{a.line1}{a.line2 ? `, ${a.line2}` : ""}<br />{a.city}, {a.state} {a.pincode}<br />{a.phone}</p>
-          <p className="mt-2 text-xs text-muted">orders arrive within 7–15 business days. we&apos;ll email tracking once it ships.</p>
+          {order.tracking ? (
+            <div className="mt-4"><TrackingTimeline tracking={order.tracking} /></div>
+          ) : (
+            <p className="mt-2 text-xs text-muted">orders arrive within 7–15 business days. we&apos;ll email tracking once it ships.</p>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-3">

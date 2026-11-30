@@ -19,11 +19,18 @@ export type CheckoutSession = {
 export type PaymentConfirmation = { orderNumber: string; status: string };
 export type PlaceOrderPayload = { addressId: string; shippingMethod: ShippingMethod; packagingName: string };
 
+export type TrackingEvent = { at: string | null; status: string; location: string; detail: string };
+export type Tracking = {
+  status: "MANIFESTED" | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "DELIVERED" | "RTO" | "LOST";
+  statusLabel: string; waybill: string; shippedAt: string | null; deliveredAt: string | null; events: TrackingEvent[];
+};
+export type TrackingView = { orderNumber: string; statusLabel: string; placedAt: string; deliveryCity: string; tracking: Tracking | null };
+
 export type OrderSummary = { number: string; status: string; statusLabel: string; createdAt: string; total: number; itemCount: number; firstImage: string | null };
 export type OrderDetail = {
   number: string; status: string; statusLabel: string; createdAt: string; paidAt: string | null;
   items: { slug: string; name: string; size: string; image: string | null; qty: number; unitPrice: number; lineTotal: number }[];
   subtotal: number; shipping: number; total: number; shippingMethod: ShippingMethod; packagingName: string;
   shipTo: { name: string; phone: string; line1: string; line2: string | null; city: string; state: string; pincode: string };
-  receiptAvailable: boolean; canRetryPayment: boolean; paymentReference: string | null;
+  receiptAvailable: boolean; canRetryPayment: boolean; paymentReference: string | null; tracking: Tracking | null;
 };

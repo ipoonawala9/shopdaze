@@ -11,3 +11,13 @@ const dateFmt = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short
 export function formatDate(iso: string): string {
   return dateFmt.format(new Date(iso)).toLowerCase();
 }
+
+const partsFmt = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata",
+});
+
+/** "2026-12-03T13:10:00Z" -> "3 dec, 6:40 pm" (India time). */
+export function formatDateTime(iso: string): string {
+  const p = Object.fromEntries(partsFmt.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${p.day} ${p.month}, ${p.hour}:${p.minute} ${p.dayPeriod}`.toLowerCase();
+}

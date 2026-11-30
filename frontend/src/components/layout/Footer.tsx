@@ -32,6 +32,7 @@ export function Footer({ newsletter }: { newsletter?: ReactNode }) {
               <li key={p.href}><Link href={p.href} className={linkCls}>{p.label}</Link></li>
             ))}
             <li><Link href="/about" className={linkCls}>about us</Link></li>
+            <li><Link href="/track" className={linkCls}>track your order</Link></li>
             <li><Link href="/contact" className={linkCls}>contact</Link></li>
           </ul>
         </div>
