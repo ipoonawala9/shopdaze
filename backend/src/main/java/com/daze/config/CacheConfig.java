@@ -18,6 +18,9 @@ public class CacheConfig {
         CaffeineCacheManager manager = new CaffeineCacheManager("categories", "collections", "productDetail",
                 "productSearch", "suggest", "content", "settings");
         manager.setCaffeine(Caffeine.newBuilder().maximumSize(500).expireAfterWrite(Duration.ofMinutes(5)));
+        // Delhivery answers change slowly; caching them keeps quotes fast and API calls few.
+        manager.registerCustomCache("delhivery-pins", Caffeine.newBuilder().maximumSize(5000).expireAfterWrite(Duration.ofHours(24)).build());
+        manager.registerCustomCache("delhivery-rates", Caffeine.newBuilder().maximumSize(5000).expireAfterWrite(Duration.ofHours(6)).build());
         return manager;
     }
 }

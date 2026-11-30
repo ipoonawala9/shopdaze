@@ -21,7 +21,8 @@ class SettingsServiceTest extends ApiTestSupport {
     void readsSeededSettings() {
         assertThat(settings.business().legalName()).isEqualTo("Dazé");
         assertThat(settings.business().gstEnabled()).isFalse();
-        assertThat(settings.shipping()).isEqualTo(new ShippingSettings(9900, 19900, null, 0));
+        assertThat(settings.shipping()).isEqualTo(new ShippingSettings(9900, 19900, null, 0, null, null, null, 30, 25, 5));
+        assertThat(settings.shipping().packageLengthCm()).isEqualTo(30);
     }
 
     @Test

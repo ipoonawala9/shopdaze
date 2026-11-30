@@ -6,5 +6,7 @@ daze:
     key-id: rzp_test_dummy
     key-secret: test_key_secret
     webhook-secret: test_webhook_secret
+  delhivery:
+    token: tok_test
   scheduling:
     enabled: false

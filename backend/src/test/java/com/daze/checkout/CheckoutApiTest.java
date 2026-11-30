@@ -24,12 +24,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 
 class CheckoutApiTest extends ApiTestSupport {
 
     @Autowired FakeRazorpayClient razorpay;
     @Autowired InventoryService inventory;
     @Autowired MutableClock clock;
+    @Autowired com.daze.support.FakeDelhiveryClient delhivery;
+    @Autowired com.daze.settings.SettingsService settings;
+    @Autowired CacheManager caches;
 
     @BeforeEach
     @AfterEach
@@ -56,6 +60,26 @@ class CheckoutApiTest extends ApiTestSupport {
         TestClient c = verified();
         c.put("/api/account/cart", bag(slug, size, qty)).andExpect(status().isOk());
         return c;
+    }
+
+    @Test
+    void undeliverablePincodeBlocksQuoteAndOrder() throws Exception {
+        com.daze.support.LiveShipping.on(jdbc, settings, caches, delhivery);
+        try {
+            delhivery.serviceability = java.util.Optional.empty();
+            TestClient c = verifiedWithBag("avocado-set", "M", 1);
+            long before = jdbc.sql("select count(*) from orders").query(Long.class).single();
+            c.post("/api/account/checkout/quote", Map.of("pincode", "400050"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("UNDELIVERABLE"))
+                    .andExpect(jsonPath("$.pincode").value("400050"));
+            c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("UNDELIVERABLE"));
+            assertThat(jdbc.sql("select count(*) from orders").query(Long.class).single()).isEqualTo(before);
+        } finally {
+            com.daze.support.LiveShipping.off(jdbc, settings, caches, delhivery);
+        }
     }
 
     @Test

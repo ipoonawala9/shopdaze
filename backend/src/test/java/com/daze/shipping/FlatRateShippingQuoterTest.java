@@ -17,7 +17,7 @@ class FlatRateShippingQuoterTest {
         });
     }
 
-    private static final ShippingSettings DEFAULTS = new ShippingSettings(9900, 19900, null, 0);
+    private static final ShippingSettings DEFAULTS = new ShippingSettings(9900, 19900, null, 0, null, null, null, 30, 25, 5);
 
     @Test
     void defaultFees() {
@@ -31,15 +31,15 @@ class FlatRateShippingQuoterTest {
 
     @Test
     void markupAdded() {
-        assertThat(quoter(new ShippingSettings(9900, 19900, null, 1000)).options("400050", 100, 400))
+        assertThat(quoter(new ShippingSettings(9900, 19900, null, 1000, null, null, null, 30, 25, 5)).options("400050", 100, 400))
                 .extracting(ShippingOption::feePaise).containsExactly(10900L, 20900L);
     }
 
     @Test
     void freeStandardAboveThreshold() {
-        assertThat(quoter(new ShippingSettings(9900, 19900, 200000L, 0)).options("400050", 254800, 800))
+        assertThat(quoter(new ShippingSettings(9900, 19900, 200000L, 0, null, null, null, 30, 25, 5)).options("400050", 254800, 800))
                 .extracting(ShippingOption::feePaise).containsExactly(0L, 19900L);
-        assertThat(quoter(new ShippingSettings(9900, 19900, 200000L, 0)).options("400050", 199999, 800))
+        assertThat(quoter(new ShippingSettings(9900, 19900, 200000L, 0, null, null, null, 30, 25, 5)).options("400050", 199999, 800))
                 .extracting(ShippingOption::feePaise).containsExactly(9900L, 19900L);
     }
 
