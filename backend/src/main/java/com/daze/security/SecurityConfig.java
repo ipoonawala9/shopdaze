@@ -1,6 +1,11 @@
 package com.daze.security;
 
+import com.daze.admin.AdminProperties;
+import com.daze.admin.auth.AdminIpAllowlistFilter;
+import com.daze.admin.auth.AdminSession;
+import com.daze.admin.auth.AdminSessionFilter;
 import com.daze.config.DazeProperties;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import org.springframework.http.HttpMethod;
@@ -10,7 +15,13 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManagers;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 
 @Configuration
@@ -27,11 +38,29 @@ public class SecurityConfig {
                 new RateLimitRule(HttpMethod.POST, "/api/newsletter", new RateLimitPolicy("newsletter", 5, Duration.ofHours(1))),
                 new RateLimitRule(HttpMethod.GET, "/api/shipping/check", new RateLimitPolicy("delivery-check", 20, Duration.ofMinutes(1))),
                 new RateLimitRule(HttpMethod.POST, "/api/webhooks/delhivery/*", new RateLimitPolicy("delhivery-webhook", 120, Duration.ofMinutes(1))),
-                new RateLimitRule(HttpMethod.POST, "/api/track", new RateLimitPolicy("track", 10, Duration.ofMinutes(15))));
+                new RateLimitRule(HttpMethod.POST, "/api/track", new RateLimitPolicy("track", 10, Duration.ofMinutes(15))),
+                new RateLimitRule(HttpMethod.POST, "/api/admin/auth/login", new RateLimitPolicy("admin-login", 5, Duration.ofMinutes(15))),
+                new RateLimitRule(HttpMethod.POST, "/api/admin/auth/verify", new RateLimitPolicy("admin-verify", 10, Duration.ofMinutes(15))));
+    }
+
+    /** Every admin route needs both: the admin role and a finished second factor. */
+    static AuthorizationManager<RequestAuthorizationContext> fullAdmin() {
+        return AuthorizationManagers.allOf(
+                AuthorityAuthorizationManager.hasRole("ADMIN"),
+                AuthorityAuthorizationManager.hasAuthority(AdminSession.MFA_VERIFIED));
+    }
+
+    /** Signed in as a customer: admin sessions, pending or verified, can't use the shop's account routes. */
+    static AuthorizationManager<RequestAuthorizationContext> customer() {
+        return AuthorizationManagers.allOf(
+                AuthenticatedAuthorizationManager.authenticated(),
+                AuthorizationManagers.not(AuthorityAuthorizationManager.hasAnyAuthority(
+                        AdminSession.ROLE_ADMIN, AdminSession.PENDING_AUTHORITY)));
     }
 
     @Bean
-    SecurityFilterChain apiSecurity(HttpSecurity http, JsonAuthEntryPoint jsonAuth) throws Exception {
+    SecurityFilterChain apiSecurity(HttpSecurity http, JsonAuthEntryPoint jsonAuth, Clock clock, ProblemWriter problems)
+            throws Exception {
         http
                 .csrf(csrf -> csrf.spa().ignoringRequestMatchers("/api/webhooks/**"))
                 .sessionManagement(s -> s
@@ -46,9 +75,13 @@ public class SecurityConfig {
                         .frameOptions(f -> f.deny())
                         .referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
                 .exceptionHandling(e -> e.authenticationEntryPoint(jsonAuth).accessDeniedHandler(jsonAuth))
+                // not a bean: it would also be registered as a servlet filter outside the chain
+                .addFilterAfter(new AdminSessionFilter(clock, problems), SecurityContextHolderFilter.class)
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers("/api/account/**", "/api/auth/resend-verification").authenticated()
-                        .requestMatchers("/api/admin/**").denyAll()
+                        .requestMatchers("/api/admin/auth/**").permitAll()
+                        .requestMatchers("/api/admin", "/api/admin/**").access(fullAdmin())
+                        .requestMatchers("/api/account", "/api/account/**", "/api/auth/me", "/api/auth/resend-verification")
+                        .access(customer())
                         .anyRequest().permitAll());
         return http.build();
     }
@@ -66,6 +99,17 @@ public class SecurityConfig {
     FilterRegistrationBean<ProxySecretFilter> proxySecretFilter(DazeProperties props, ProblemWriter problems) {
         FilterRegistrationBean<ProxySecretFilter> reg = new FilterRegistrationBean<>(new ProxySecretFilter(props, problems));
         reg.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+        return reg;
+    }
+
+    /** Right after the proxy secret, so the client IP it checks is the proxied one. Off when the allowlist is blank. */
+    @Bean
+    FilterRegistrationBean<AdminIpAllowlistFilter> adminIpAllowlistFilter(AdminProperties props, ClientIpResolver ipResolver,
+            ProblemWriter problems) {
+        FilterRegistrationBean<AdminIpAllowlistFilter> reg =
+                new FilterRegistrationBean<>(new AdminIpAllowlistFilter(props, ipResolver, problems));
+        reg.addUrlPatterns("/api/admin", "/api/admin/*");
+        reg.setOrder(Ordered.HIGHEST_PRECEDENCE + 11);
         return reg;
     }
 

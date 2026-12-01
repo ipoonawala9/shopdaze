@@ -4,6 +4,7 @@ import com.daze.common.BadRequestException;
 import com.daze.common.ConflictException;
 import com.daze.common.TextSanitizer;
 import com.daze.common.UnauthorizedException;
+import com.daze.user.Role;
 import com.daze.user.User;
 import com.daze.user.UserRepository;
 import com.daze.user.UserStatus;
@@ -80,7 +81,9 @@ public class AuthService {
     public User login(String email, String password) {
         User user = users.findByEmail(email).orElse(null);
         boolean matches = encoder.matches(password, user == null ? dummyHash() : user.getPasswordHash());
-        if (user == null || user.getStatus() != UserStatus.ACTIVE || user.isLocked(clock.instant())) {
+        // admins sign in only through the admin login (with a second factor); no failure is counted here
+        if (user == null || user.getRole() == Role.ADMIN || user.getStatus() != UserStatus.ACTIVE
+                || user.isLocked(clock.instant())) {
             throw new UnauthorizedException(INVALID);
         }
         if (!matches) {

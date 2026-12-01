@@ -24,6 +24,8 @@ public final class TestClient {
     private final String ip;
     private Cookie session;
     private Cookie xsrf;
+    /** Other cookies the server set (e.g. the admin device cookie), sent back on matching paths. */
+    private final java.util.Map<String, Cookie> others = new java.util.LinkedHashMap<>();
 
     public TestClient(MockMvc mvc, JsonMapper json, String ip) {
         this.mvc = mvc;
@@ -49,6 +51,12 @@ public final class TestClient {
 
     public String sessionValue() {
         return session == null ? null : session.getValue();
+    }
+
+    /** The value of another cookie the server set on this client, or null. */
+    public String cookie(String name) {
+        Cookie c = others.get(name);
+        return c == null ? null : c.getValue();
     }
 
     public String ip() {
@@ -78,12 +86,21 @@ public final class TestClient {
         java.util.List<Cookie> cookies = new java.util.ArrayList<>();
         if (session != null) cookies.add(session);
         if (xsrf != null) cookies.add(xsrf);
+        String uri = b.buildRequest(new org.springframework.mock.web.MockServletContext()).getRequestURI();
+        for (Cookie c : others.values()) {
+            if (c.getPath() == null || uri.startsWith(c.getPath())) cookies.add(c);
+        }
         if (!cookies.isEmpty()) b.cookie(cookies.toArray(Cookie[]::new));
         ResultActions result = mvc.perform(b);
         var response = result.andReturn().getResponse();
         Cookie returned = response.getCookie("DAZE_SESSION");
         if (returned != null) {
             session = returned.getMaxAge() == 0 || returned.getValue().isEmpty() ? null : returned;
+        }
+        for (Cookie c : response.getCookies()) {
+            if (c.getName().equals("DAZE_SESSION") || c.getName().equals("XSRF-TOKEN")) continue;
+            if (c.getMaxAge() == 0 || c.getValue().isEmpty()) others.remove(c.getName());
+            else others.put(c.getName(), c);
         }
         Cookie token = response.getCookie("XSRF-TOKEN");
         if (token != null) {

@@ -35,6 +35,16 @@ public class EmailTemplates {
                         + "\n\nif this wasn't you, reset your password straight away or email hey.shopdaze@gmail.com.");
     }
 
+    /** {@code reason} e.g. "new sign-in from Mozilla/5.0 …" or "a recovery code was used to sign in". */
+    public EmailMessage adminSecurityAlert(String to, String name, String reason, java.time.Instant at) {
+        String when = formatIst(at);
+        return render(to, "security alert: your dazé admin account", "admin-security-alert",
+                Map.of("name", name, "reason", reason, "at", when),
+                "hi " + name + ",\n\nwe noticed this on your dazé admin account at " + when + " (india time):\n" + reason
+                        + "\n\nif this was you, there's nothing to do. if it wasn't, ask another admin to reset your 2-step"
+                        + " verification and change your password straight away, or email hey.shopdaze@gmail.com.");
+    }
+
     public EmailMessage orderConfirmed(OrderEmailData d) {
         String text = "hi " + d.firstName() + ",\n\nyour order " + d.orderNumber() + " is confirmed. total: " + Money.format(d.total())
                 + "\nwe'll pack it with \u201c" + d.packagingName() + "\u201d on it and ship within 7–15 business days.\n\n"
