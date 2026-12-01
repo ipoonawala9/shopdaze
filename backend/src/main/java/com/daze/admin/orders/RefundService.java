@@ -47,6 +47,8 @@ public class RefundService {
     static final String STILL_PENDING = "a refund for this order is still pending — settle it first";
     static final String PARCEL_LEFT = "the parcel has left — restock it when it comes back";
     static final String RESTOCK_NEEDS_FULL = "putting items back in stock goes with refunding everything that's left — untick it for a partial refund";
+    static final String NOT_HELD = "this order's items were never taken from stock (or were already put back) — untick restock";
+    static final String SEVERAL_PAYMENTS = "this order has more than one payment — refund it from the Razorpay dashboard";
     static final String UNCONFIRMED = "razorpay didn't confirm the refund — check the Razorpay dashboard, then settle it here";
     static final String UNRECORDED = "razorpay made the refund but we couldn't record it — check the Razorpay dashboard, then settle it here";
     static final Pattern REFUND_ID = Pattern.compile("^rfnd_[A-Za-z0-9]{6,30}$");
@@ -112,8 +114,8 @@ public class RefundService {
         Outcome outcome;
         try {
             outcome = tx.execute(status -> {
-                lockOrder(orderIdOf(req.refundId()));
-                return succeed(lockRefund(req.refundId()), ref.id());
+                Order order = lockOrder(orderIdOf(req.refundId()));
+                return succeed(order, lockRefund(req.refundId()), ref.id());
             });
         } catch (ConflictException e) {
             throw e;
@@ -152,7 +154,7 @@ public class RefundService {
                 }
                 Outcome o;
                 if (succeeded) {
-                    o = succeed(row, rzId);
+                    o = succeed(order, row, rzId);
                 } else {
                     jdbc.sql("update refunds set status = 'FAILED' where id = :id").param("id", refundId).update();
                     o = new Outcome(withStatus(row, "FAILED", null), row.orderId(), false, false, row.amount(), row.reason());
@@ -198,6 +200,9 @@ public class RefundService {
             throw new BadRequestException("you can refund between ₹1 and " + Money.format(refundable));
         }
         if (restock) {
+            if (!"PAID".equals(order.status())) {
+                throw new ConflictException(NOT_HELD);
+            }
             if (amount != refundable) {
                 throw new ConflictException(RESTOCK_NEEDS_FULL);
             }
@@ -219,18 +224,33 @@ public class RefundService {
         return new Requested(id, order.number(), payment.id(), amount, reason);
     }
 
-    /** A SALE order that was paid, with its own captured or authorised payment. */
+    /**
+     * The payment a manual refund goes against: a SALE order's own captured or authorised payment
+     * ({@code orders.razorpay_payment_id}). Plan 2 sets that only when an order becomes PAID, so a NEEDS_ATTENTION order
+     * (amount mismatch, sold out) has none: then the order's captured/authorised payments that still have something to
+     * refund (or a manual refund pending) are used. Exactly one → that one; none → empty; several → 409 (the dashboard).
+     */
     private Optional<Payment> refundablePayment(Order order) {
-        if (!"SALE".equals(order.kind()) || order.paymentId() == null
-                || !List.of("PAID", "NEEDS_ATTENTION", "REFUNDED").contains(order.status())) {
+        if (!"SALE".equals(order.kind()) || !List.of("PAID", "NEEDS_ATTENTION", "REFUNDED").contains(order.status())) {
             return Optional.empty();
         }
-        return jdbc.sql("""
+        List<Payment> candidates = jdbc.sql("""
                         select p.razorpay_payment_id, coalesce(p.amount_paise, o.total_paise) as amount, p.status
                         from payments p join orders o on o.id = p.order_id
-                        where p.razorpay_payment_id = :p and p.order_id = :o and p.status in ('CAPTURED', 'AUTHORIZED')""")
+                        where p.order_id = :o and p.status in ('CAPTURED', 'AUTHORIZED')
+                          and (cast(:p as text) is null or p.razorpay_payment_id = cast(:p as text))
+                          and (cast(:p as text) is not null
+                               or coalesce(p.amount_paise, o.total_paise) > (select coalesce(sum(r.amount_paise), 0) from refunds r
+                                    where r.razorpay_payment_id = p.razorpay_payment_id and r.status in ('SUCCEEDED', 'PENDING'))
+                               or exists (select 1 from refunds r where r.razorpay_payment_id = p.razorpay_payment_id
+                                    and r.kind = 'MANUAL' and r.status = 'PENDING'))
+                        order by p.created_at, p.razorpay_payment_id""")
                 .param("p", order.paymentId()).param("o", order.id())
-                .query((rs, i) -> new Payment(rs.getString(1), rs.getLong(2), rs.getString(3))).optional();
+                .query((rs, i) -> new Payment(rs.getString(1), rs.getLong(2), rs.getString(3))).list();
+        if (candidates.size() > 1) {
+            throw new ConflictException(SEVERAL_PAYMENTS);
+        }
+        return candidates.stream().findFirst();
     }
 
     /** Refunded or on its way back: SUCCEEDED and PENDING refunds of every kind on the payment. */
@@ -249,16 +269,23 @@ public class RefundService {
 
     /**
      * Marks the (locked) refund SUCCEEDED. When the payment is now fully refunded the order and payment become REFUNDED,
-     * and the lines go back in stock if the admin asked and the parcel still hasn't left. Caller holds the order lock.
+     * and the lines go back in stock if the admin asked, the order still held them (PAID) and the parcel still hasn't left.
+     * Caller holds the order lock ({@code order} is its state before this change).
+     *
+     * <p>Razorpay is the truth: if an admin settled the refund FAILED while Razorpay was still answering and Razorpay then
+     * confirms it, the refund is recorded as SUCCEEDED after all (so the amount can't be refunded twice) and a warning logged.
      */
-    private Outcome succeed(Row row, String razorpayRefundId) {
-        if (!"PENDING".equals(row.status())) {
-            if ("SUCCEEDED".equals(row.status()) && razorpayRefundId.equals(row.razorpayRefundId())) {
+    private Outcome succeed(Order order, Row row, String razorpayRefundId) {
+        if ("SUCCEEDED".equals(row.status())) {
+            if (razorpayRefundId.equals(row.razorpayRefundId())) {
                 return new Outcome(row.view(), row.orderId(), false, false, row.amount(), row.reason());
             }
-            log.error("refund on an order was settled as {} while razorpay was confirming it", row.status());
-            throw new ConflictException("razorpay made this refund (" + razorpayRefundId + ") but it was already settled as "
-                    + row.status().toLowerCase(java.util.Locale.ROOT) + " — check the Razorpay dashboard");
+            log.error("refund on order {} was already settled as succeeded with another razorpay id", order.number());
+            throw new ConflictException("razorpay made this refund (" + razorpayRefundId + ") but it was already settled with "
+                    + row.razorpayRefundId() + " — check the Razorpay dashboard");
+        }
+        if ("FAILED".equals(row.status())) {
+            log.warn("refund on order {} was settled as failed, but razorpay confirmed it: recorded as succeeded", order.number());
         }
         jdbc.sql("update refunds set status = 'SUCCEEDED', razorpay_refund_id = :r where id = :id")
                 .param("r", razorpayRefundId).param("id", row.id()).update();
@@ -275,7 +302,7 @@ public class RefundService {
                     .param("now", now).param("id", row.orderId()).update();
             jdbc.sql("update payments set status = 'REFUNDED', updated_at = :now where razorpay_payment_id = :p")
                     .param("now", now).param("p", row.paymentId()).update();
-            if (row.restock()) {
+            if (row.restock() && "PAID".equals(order.status())) {
                 if (parcelStillHere(row.orderId())) {
                     restockLines(row.orderId());
                 } else {

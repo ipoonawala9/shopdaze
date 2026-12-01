@@ -52,9 +52,11 @@ class ShipmentAdminController {
         return view;
     }
 
+    /** Audited (LABEL_DOWNLOADED): the label shows the customer's name, phone and address. */
     @GetMapping("/orders/{number}/shipment/label")
-    ResponseEntity<byte[]> label(@PathVariable String number) {
+    ResponseEntity<byte[]> label(@AuthenticationPrincipal AuthenticatedUser me, @PathVariable String number) {
         byte[] pdf = shipments.label(number);
+        audit.recordNow(me.id(), AuditService.Actions.LABEL_DOWNLOADED, "order", number, null, null);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)
                 .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename("label-" + number + ".pdf").build().toString())

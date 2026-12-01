@@ -274,6 +274,109 @@ class RefundServiceTest extends AdminOrdersTestSupport {
         assertThat(orderStatus(shipped.number())).isEqualTo("REFUNDED");
     }
 
+    private String capturedEvent(String paymentId, String razorpayOrderId, long amount) {
+        return """
+                {"entity":"event","event":"payment.captured","payload":{"payment":{"entity":{"id":"%s","order_id":"%s","amount":%d,
+                "currency":"INR","status":"captured","method":"upi"}}}}""".formatted(paymentId, razorpayOrderId, amount);
+    }
+
+    private static String newPaymentId() {
+        return "pay_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
+    }
+
+    /** Razorpay captured less than the order total: Plan 2 marks it NEEDS_ATTENTION, claims no stock and refunds nothing. */
+    private record Mismatch(String number, String paymentId, long captured, String email) {}
+
+    private Mismatch amountMismatchOrder(String slug, String size) throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, slug, size, 1);
+        String pay = newPaymentId();
+        long captured = placed.amount() - 100;
+        webhook(capturedEvent(pay, placed.razorpayOrderId(), captured), "evt_" + pay).andExpect(status().isOk());
+        assertThat(orderStatus(placed.number())).isEqualTo("NEEDS_ATTENTION");
+        return new Mismatch(placed.number(), pay, captured, Checkouts.email(c, json));
+    }
+
+    private String paymentStatusOf(String paymentId) {
+        return jdbc.sql("select status from payments where razorpay_payment_id = :p").param("p", paymentId).query(String.class).single();
+    }
+
+    @Test
+    void amountMismatchOrderCanBeRefunded() throws Exception {
+        Mismatch m = amountMismatchOrder("cherry-berry-top", "L");
+        int stock = Fixtures.stock(jdbc, "cherry-berry-top", "L");
+        assertThat(detail(m.number()).path("refundablePaise").asLong()).isEqualTo(m.captured());
+        stepUp(admin, ADMIN_PASSWORD);
+        refund(m.number(), m.captured() + 1, "too much", false).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("you can refund between ₹1 and " + Money.format(m.captured())));
+        refund(m.number(), m.captured(), "we couldn't match your payment to the order", false)
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.status").value("SUCCEEDED"));
+        assertThat(razorpay.refundedPayments).contains(m.paymentId());
+        assertThat(orderStatus(m.number())).isEqualTo("REFUNDED");
+        assertThat(paymentStatusOf(m.paymentId())).isEqualTo("REFUNDED");
+        assertThat(Fixtures.stock(jdbc, "cherry-berry-top", "L")).isEqualTo(stock);
+        assertThat(emails.count(m.email(), "we've refunded your")).isEqualTo(1);
+        assertThat(detail(m.number()).path("refundablePaise").asLong()).isZero();
+        refund(m.number(), 100, "again", false).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("this order has no payment to refund"));
+    }
+
+    @Test
+    void restockRefusedForNeedsAttention() throws Exception {
+        Mismatch m = amountMismatchOrder("cherry-berry-top", "XS");
+        int stock = Fixtures.stock(jdbc, "cherry-berry-top", "XS");
+        stepUp(admin, ADMIN_PASSWORD);
+        refund(m.number(), m.captured(), "we couldn't match your payment", true).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("this order's items were never taken from stock (or were already put back) — untick restock"));
+        assertThat(refundRows(m.number())).isZero();
+        assertThat(razorpay.refundCalls.get()).isZero();
+        assertThat(Fixtures.stock(jdbc, "cherry-berry-top", "XS")).isEqualTo(stock);
+    }
+
+    @Test
+    void severalUnrefundedPaymentsNeedTheDashboard() throws Exception {
+        Mismatch m = amountMismatchOrder("rosie-sip-mini-dress", "S");
+        String razorpayOrderId = jdbc.sql("select razorpay_order_id from orders where number = :n").param("n", m.number())
+                .query(String.class).single();
+        String second = newPaymentId();
+        webhook(capturedEvent(second, razorpayOrderId, m.captured()), "evt_" + second).andExpect(status().isOk());
+        stepUp(admin, ADMIN_PASSWORD);
+        refund(m.number(), 1000, "which one", false).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("this order has more than one payment — refund it from the Razorpay dashboard"));
+        assertThat(refundRows(m.number())).isZero();
+    }
+
+    @Test
+    void lateSuccessAfterFailedSettleCompletesRefund() throws Exception {
+        Paid p = paidOrder("lemonade-set", "XS", 1);
+        razorpay.refundDelayMs = 800;
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<com.daze.admin.orders.dto.RefundView> inFlight =
+                    pool.submit(() -> refunds.refund(actor, p.number(), p.amount(), "parcel lost", false));
+            UUID id = null;
+            for (int i = 0; i < 100 && id == null; i++) {
+                id = jdbc.sql("select r.id from refunds r join orders o on o.id = r.order_id where o.number = :n and r.status = 'PENDING'")
+                        .param("n", p.number()).query(UUID.class).optional().orElse(null);
+                if (id == null) Thread.sleep(10);
+            }
+            assertThat(id).isNotNull();
+            // an admin gives up on it while Razorpay is still answering
+            assertThat(refunds.settle(actor, id, "FAILED", null).status()).isEqualTo("FAILED");
+            assertThat(detail(p.number()).path("refundablePaise").asLong()).isEqualTo(p.amount());
+            var view = inFlight.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertThat(view.status()).isEqualTo("SUCCEEDED");
+            assertThat(view.razorpayRefundId()).startsWith("rfnd_TEST");
+            assertThat(refundStatus(id)).isEqualTo("SUCCEEDED");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(orderStatus(p.number())).isEqualTo("REFUNDED");
+        assertThat(paymentStatus(p.number())).isEqualTo("REFUNDED");
+        assertThat(detail(p.number()).path("refundablePaise").asLong()).isZero();
+        assertThat(emails.count(p.email(), "we've refunded your")).isEqualTo(1);
+    }
+
     @Test
     void autoRefundStillOncePerPayment() throws Exception {
         TestClient c = verified();

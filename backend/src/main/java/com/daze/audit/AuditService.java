@@ -129,6 +129,7 @@ public class AuditService {
         public static final String COLLECTION_SAVED = "COLLECTION_SAVED";
         public static final String COLLECTION_DELETED = "COLLECTION_DELETED";
         public static final String ORDER_VIEWED = "ORDER_VIEWED";
+        public static final String LABEL_DOWNLOADED = "LABEL_DOWNLOADED";
         public static final String ORDER_NOTE_ADDED = "ORDER_NOTE_ADDED";
         public static final String REFUND_REQUESTED = "REFUND_REQUESTED";
         public static final String REFUND_SETTLED = "REFUND_SETTLED";

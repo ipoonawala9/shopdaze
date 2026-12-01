@@ -37,12 +37,14 @@ class ShipmentAdminApiTest extends AdminOrdersTestSupport {
         assertThat(delhivery.callsInTransaction.get()).isZero();
         // creating again hands back the same shipment
         admin.post(path, Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.waybill").value(waybill));
+        assertThat(audits(Actions.LABEL_DOWNLOADED, p.number())).isZero(); // the 404 above left no row
         admin.get(path + "/label")
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("application/pdf"))
                 .andExpect(header().string("Content-Disposition", "attachment; filename=\"label-" + p.number() + ".pdf\""))
                 .andExpect(result -> assertThat(new String(result.getResponse().getContentAsByteArray(), java.nio.charset.StandardCharsets.US_ASCII))
                         .startsWith("%PDF-").contains(waybill));
+        assertThat(audits(Actions.LABEL_DOWNLOADED, p.number())).isEqualTo(1);
         admin.post("/api/admin/orders/DZ-1/shipment", Map.of()).andExpect(status().isNotFound());
     }
 
