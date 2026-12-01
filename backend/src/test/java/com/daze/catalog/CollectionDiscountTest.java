@@ -166,6 +166,33 @@ class CollectionDiscountTest extends AdminTestSupport {
     }
 
     @Test
+    void discountNeverGoesBelowOneRupee() throws Exception {
+        // MRP ₹5 at 90% off is ₹0.50, which floors to ₹0: the price stays at ₹1.
+        String slug = "tiny-" + UUID.randomUUID().toString().substring(0, 8);
+        UUID product = jdbc.sql("""
+                        insert into products (slug, name, category_id, mrp_paise, sale_price_paise, status)
+                        values (:slug, 'Tiny Scrunchie', (select id from categories where slug = 'tops'), 500, 500, 'ACTIVE')
+                        returning id""")
+                .param("slug", slug).query(UUID.class).single();
+        try {
+            JsonNode c = json.readTree(admin.post("/api/admin/collections", form("Tiny " + slug, 90, "LIVE"))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+            UUID id = UUID.fromString(c.get("id").asString());
+            collections.add(id);
+            jdbc.sql("insert into product_collections (product_id, collection_id) values (:p, :c)")
+                    .param("p", product).param("c", id).update();
+            catalog.evictAll();
+            assertThat(jdbc.sql("select price_paise from product_prices where product_id = :p").param("p", product)
+                    .query(Long.class).single()).isEqualTo(100L);
+            client().get("/api/products/" + slug).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.mrp").value(500))
+                    .andExpect(jsonPath("$.salePrice").value(100));
+        } finally {
+            jdbc.sql("delete from products where id = :id").param("id", product).update();
+        }
+    }
+
+    @Test
     void comingSoonOrHiddenDiscountIgnored() throws Exception {
         collectionWithCherryTop(50, "COMING_SOON");
         collectionWithCherryTop(60, "HIDDEN");

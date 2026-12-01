@@ -6,7 +6,8 @@ alter table collections
     add column teaser           text;
 
 -- The one place a shopper's price comes from. A product's own sale price, lowered (never raised) by the largest
--- discount among its LIVE collections: that % off MRP, rounded down to whole rupees. Exact numeric arithmetic.
+-- discount among its LIVE collections: that % off MRP, rounded down to whole rupees, never below ₹1. Exact numeric
+-- arithmetic.
 create view product_prices as
 select p.id               as product_id,
        p.mrp_paise,
@@ -15,7 +16,7 @@ select p.id               as product_id,
        case
            when d.discount_percent is null then p.sale_price_paise
            else least(p.sale_price_paise,
-                      floor(p.mrp_paise * (100 - d.discount_percent) / 10000.0)::bigint * 100)
+                      greatest(100, floor(p.mrp_paise * (100 - d.discount_percent) / 10000.0)::bigint * 100))
        end                as price_paise
 from products p
 left join lateral (
