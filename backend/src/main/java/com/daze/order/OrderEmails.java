@@ -34,6 +34,11 @@ public class OrderEmails {
         email.send(templates.orderRefunded(load(orderId), reason));
     }
 
+    /** Part of the order's payment was refunded by hand; the order itself carries on. */
+    public void sendPartialRefund(UUID orderId, long amountPaise, String reason) {
+        email.send(templates.orderPartiallyRefunded(load(orderId), amountPaise, reason));
+    }
+
     public void sendShipped(UUID orderId, String waybill) {
         email.send(templates.orderShipped(load(orderId), waybill));
     }

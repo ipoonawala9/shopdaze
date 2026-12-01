@@ -183,6 +183,37 @@ public class ShipmentService {
                 .query(UUID.class).single();
     }
 
+    /**
+     * Records that a shipment still waiting for pickup was cancelled (in the carrier's dashboard, or the parcel won't go):
+     * MANIFESTED only. The reason is kept in {@code failure_reason}; the order can then be shipped again. Joins the caller's
+     * transaction when there is one (the admin audits in it).
+     */
+    public ShipmentView markCancelled(String orderNumber, String reason) {
+        String clean = com.daze.common.TextSanitizer.cleanRequired(reason, "reason", 200);
+        Instant now = clock.instant();
+        return tx.execute(status -> {
+            UUID orderId = jdbc.sql("select id from orders where number = :n").param("n", orderNumber).query(UUID.class)
+                    .optional().orElseThrow(NotFoundException::new);
+            Live live = liveShipment(orderId, true)
+                    .filter(l -> "MANIFESTED".equals(l.status()))
+                    .orElseThrow(() -> new ConflictException("only a shipment that hasn't been picked up can be marked cancelled"));
+            jdbc.sql("update shipments set status = 'CANCELLED', failure_reason = :r, updated_at = :now where id = :id")
+                    .param("r", clean).param("now", Timestamp.from(now)).param("id", live.id()).update();
+            return new ShipmentView(orderNumber, "CANCELLED", live.waybill(), clean);
+        });
+    }
+
+    /** The newest 20 pickups booked with the carrier. */
+    public List<PickupView> recentPickups() {
+        return jdbc.sql("""
+                        select id, pickup_date, pickup_time, expected_count, delhivery_pickup_id, created_at
+                        from pickup_requests order by created_at desc, pickup_date desc limit 20""")
+                .query((rs, i) -> new PickupView(rs.getObject("id", UUID.class), rs.getObject("pickup_date", LocalDate.class),
+                        rs.getObject("pickup_time", LocalTime.class), rs.getInt("expected_count"), rs.getString("delhivery_pickup_id"),
+                        rs.getTimestamp("created_at").toInstant()))
+                .list();
+    }
+
     /** The order's live shipment, if any (for the admin, Plan 4). */
     public Optional<ShipmentView> view(String orderNumber) {
         return jdbc.sql("""

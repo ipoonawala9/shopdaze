@@ -6,6 +6,7 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.jsonPath;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -59,6 +60,53 @@ class HttpRazorpayClientTest {
         server.expect(requestTo("https://api.razorpay.com/v1/orders")).andRespond(withServerError());
         assertThatThrownBy(() -> new HttpRazorpayClient(builder, KEYS).createOrder(100, "DZ-1", Map.of()))
                 .isInstanceOf(PaymentsUnavailableException.class);
+    }
+
+    @Test
+    void refundRefusedWith4xxCarriesRazorpaysDescription() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        String desc = "The refund amount provided is greater than amount captured\\n" + "x".repeat(300); // JSON-escaped line break
+        server.expect(requestTo("https://api.razorpay.com/v1/payments/pay_XYZ/refund"))
+                .andRespond(withBadRequest().contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"error\":{\"code\":\"BAD_REQUEST_ERROR\",\"description\":\"" + desc + "\"}}"));
+        assertThatThrownBy(() -> new HttpRazorpayClient(builder, KEYS).refund("pay_XYZ", 999999, "too much"))
+                .isInstanceOf(RazorpayRejectedException.class)
+                .isInstanceOf(PaymentsUnavailableException.class)
+                .satisfies(e -> {
+                    assertThat(e.getMessage()).startsWith("The refund amount provided is greater than amount captured x");
+                    assertThat(e.getMessage()).hasSize(200).doesNotContain("\n");
+                    assertThat(((RazorpayRejectedException) e).status().value()).isEqualTo(422);
+                });
+    }
+
+    @Test
+    void refundRefusedWithoutReadableBodyStillRejected() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://api.razorpay.com/v1/payments/pay_XYZ/refund")).andRespond(withBadRequest().body("<html>nope</html>"));
+        assertThatThrownBy(() -> new HttpRazorpayClient(builder, KEYS).refund("pay_XYZ", 100, "x"))
+                .isInstanceOf(RazorpayRejectedException.class).hasMessage("razorpay refused the refund");
+    }
+
+    @Test
+    void refundServerErrorIsNotARejection() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://api.razorpay.com/v1/payments/pay_XYZ/refund")).andRespond(withServerError());
+        assertThatThrownBy(() -> new HttpRazorpayClient(builder, KEYS).refund("pay_XYZ", 100, "x"))
+                .isInstanceOf(PaymentsUnavailableException.class).isNotInstanceOf(RazorpayRejectedException.class);
+    }
+
+    @Test
+    void createOrder4xxIsStillPaymentsUnavailable() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://api.razorpay.com/v1/orders")).andRespond(withBadRequest()
+                .contentType(MediaType.APPLICATION_JSON).body("{\"error\":{\"description\":\"bad amount\"}}"));
+        assertThatThrownBy(() -> new HttpRazorpayClient(builder, KEYS).createOrder(100, "DZ-1", Map.of()))
+                .isInstanceOf(PaymentsUnavailableException.class).isNotInstanceOf(RazorpayRejectedException.class)
+                .hasMessage("payments are temporarily unavailable — please try again shortly");
     }
 
     @Test

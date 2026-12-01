@@ -38,9 +38,21 @@ public class OrderQueryService {
         this.tracking = tracking;
     }
 
+    /** Statuses whose words beat the parcel's: a refunded order that is still in transit reads "refunded". */
+    private static final java.util.Set<String> OWN_LABEL = java.util.Set.of("REFUNDED", "NEEDS_ATTENTION", "CANCELLED");
+
     /** The customer-facing words for an order status. */
     public static String label(String status) {
         return LABELS.get(status);
+    }
+
+    /**
+     * The customer-facing words for an order whose latest shipment is in {@code shipmentStatus} (null if none): the
+     * parcel's progress once the carrier has it, except for refunded, needs-attention and cancelled orders.
+     */
+    public static String label(String status, String shipmentStatus) {
+        String parcel = shipmentStatus == null || OWN_LABEL.contains(status) ? null : Tracking.LABELS.get(shipmentStatus);
+        return parcel != null ? parcel : LABELS.get(status);
     }
 
     public List<OrderSummary> list(UUID userId) {
@@ -55,7 +67,7 @@ public class OrderQueryService {
                         order by o.created_at desc""")
                 .param("user", userId)
                 .query((rs, i) -> new OrderSummary(rs.getString("number"), rs.getString("status"),
-                        rs.getString("shipment_status") != null ? Tracking.LABELS.get(rs.getString("shipment_status")) : LABELS.get(rs.getString("status")),
+                        label(rs.getString("status"), rs.getString("shipment_status")),
                         rs.getTimestamp("created_at").toInstant(), rs.getLong("total_paise"), rs.getInt("item_count"), rs.getString("first_image"),
                         rs.getString("kind")))
                 .list();
@@ -108,7 +120,7 @@ public class OrderQueryService {
                             rs.getString("image_url"), rs.getInt("qty"), rs.getLong("unit_price_paise"), rs.getLong("line_total_paise"), ex);
                 })
                 .list();
-        return new OrderDetail(d.number(), d.status(), t != null ? t.statusLabel() : d.statusLabel(), d.createdAt(), d.paidAt(), items,
+        return new OrderDetail(d.number(), d.status(), label(d.status(), t != null ? t.status() : null), d.createdAt(), d.paidAt(), items,
                 d.subtotal(), d.shipping(), d.total(), d.shippingMethod(), d.packagingName(), d.shipTo(), d.receiptAvailable(),
                 d.canRetryPayment(), d.paymentReference(), t, d.kind());
     }

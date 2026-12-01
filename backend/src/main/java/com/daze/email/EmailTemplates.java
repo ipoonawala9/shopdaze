@@ -77,6 +77,16 @@ public class EmailTemplates {
         return render(d.to(), "we've refunded your dazé order " + d.orderNumber(), "order-refunded", v, text);
     }
 
+    public EmailMessage orderPartiallyRefunded(OrderEmailData d, long amountPaise, String reason) {
+        Map<String, Object> v = new java.util.HashMap<>(vars(d));
+        v.put("reason", reason);
+        v.put("amount", Money.format(amountPaise));
+        String text = "hi " + d.firstName() + ",\n\nwe've refunded " + Money.format(amountPaise) + " of your order " + d.orderNumber()
+                + " (" + reason + "). the rest of your order is unchanged. banks usually take 5–7 business days to show it.\n\n"
+                + "view your order: " + d.orderUrl() + "\n\nquestions? hey.shopdaze@gmail.com";
+        return render(d.to(), "we've refunded part of your dazé order " + d.orderNumber(), "order-partial-refund", v, text);
+    }
+
     public EmailMessage orderShipped(OrderEmailData d, String waybill) {
         Map<String, Object> v = new java.util.HashMap<>(vars(d));
         v.put("waybill", waybill);

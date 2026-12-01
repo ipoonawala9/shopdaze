@@ -160,11 +160,14 @@ public class PaymentService {
 
     private record PendingRefund(long amount, String reason) {}
 
-    /** Records (once) that this payment must be refunded, inside the deciding transaction. Already-refunded payments are left alone. */
+    /**
+     * Records (once) that this payment must be refunded, inside the deciding transaction. Already-refunded payments are left
+     * alone. Only automatic refunds are one per payment; an admin's manual (partial) refunds are rows of their own.
+     */
     private Decision refundDue(UUID orderId, String paymentId, long amount, String reason, ConfirmResult result) {
         jdbc.sql("""
-                        insert into refunds (order_id, razorpay_payment_id, amount_paise, reason, status)
-                        values (:o, :p, :a, :why, 'PENDING') on conflict (razorpay_payment_id) do nothing""")
+                        insert into refunds (order_id, razorpay_payment_id, amount_paise, reason, status, kind)
+                        values (:o, :p, :a, :why, 'PENDING', 'AUTO') on conflict (razorpay_payment_id) where kind = 'AUTO' do nothing""")
                 .param("o", orderId).param("p", paymentId).param("a", amount).param("why", reason).update();
         return pendingRefund(paymentId)
                 .map(r -> new Decision(result, false, paymentId, r.amount(), r.reason(), SOLD_OUT_REASON.equals(r.reason())))
@@ -172,7 +175,7 @@ public class PaymentService {
     }
 
     private Optional<PendingRefund> pendingRefund(String paymentId) {
-        return jdbc.sql("select amount_paise, reason from refunds where razorpay_payment_id = :p and status = 'PENDING'")
+        return jdbc.sql("select amount_paise, reason from refunds where razorpay_payment_id = :p and status = 'PENDING' and kind = 'AUTO'")
                 .param("p", paymentId)
                 .query((rs, i) -> new PendingRefund(rs.getLong("amount_paise"), rs.getString("reason"))).optional();
     }
@@ -192,7 +195,7 @@ public class PaymentService {
         Boolean closed = tx.execute(status -> {
             int settled = jdbc.sql("""
                             update refunds set status = 'SUCCEEDED', razorpay_refund_id = :r
-                            where razorpay_payment_id = :p and status = 'PENDING'""")
+                            where razorpay_payment_id = :p and status = 'PENDING' and kind = 'AUTO'""")
                     .param("r", refundId).param("p", paymentId).update();
             jdbc.sql("update payments set status = 'REFUNDED', updated_at = now() where razorpay_payment_id = :p").param("p", paymentId).update();
             if (settled > 0 && closesOrder) {

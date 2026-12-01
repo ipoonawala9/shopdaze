@@ -106,6 +106,29 @@ class OrderApiTest extends ApiTestSupport {
     }
 
     @Test
+    void refundedShippedOrderShowsRefundedToCustomer() throws Exception {
+        com.daze.support.LiveShipping.on(jdbc, settings, caches, delhivery);
+        try {
+            TestClient c = verified();
+            var placed = Checkouts.place(c, json, "avocado-set", "M", 1);
+            Checkouts.pay(c, placed);
+            String waybill = shipments.create(placed.number()).waybill();
+            tracker.apply(com.daze.support.Shipping.inTransit(waybill, java.time.Instant.now()));
+            c.get("/api/account/orders/" + placed.number()).andExpect(jsonPath("$.statusLabel").value("on its way"));
+            jdbc.sql("update orders set status = 'REFUNDED' where number = ?").param(placed.number()).update();
+            c.get("/api/account/orders").andExpect(jsonPath("$[0].statusLabel").value("refunded"));
+            c.get("/api/account/orders/" + placed.number())
+                    .andExpect(jsonPath("$.statusLabel").value("refunded"))
+                    .andExpect(jsonPath("$.tracking.status").value("IN_TRANSIT"));
+            jdbc.sql("update orders set status = 'NEEDS_ATTENTION' where number = ?").param(placed.number()).update();
+            c.get("/api/account/orders").andExpect(jsonPath("$[0].statusLabel").value("we're looking into it"));
+            c.get("/api/account/orders/" + placed.number()).andExpect(jsonPath("$.statusLabel").value("we're looking into it"));
+        } finally {
+            com.daze.support.LiveShipping.off(jdbc, settings, caches, delhivery);
+        }
+    }
+
+    @Test
     void detailMatchesOrder() throws Exception {
         TestClient c = verified();
         var placed = Checkouts.place(c, json, "avocado-set", "M", 2, "Riya ✿");

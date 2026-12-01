@@ -59,12 +59,28 @@ public class TestBeans {
         return new FakeRazorpayClient();
     }
 
-    /** Records Razorpay calls instead of making them; can be told to fail the next call. */
+    /**
+     * Records Razorpay calls instead of making them; can be told to fail the next call ({@link #failNext}: no answer,
+     * like a timeout) or to have Razorpay refuse the next refund ({@link #rejectNext}: its error description).
+     */
     public static final class FakeRazorpayClient implements com.daze.payment.RazorpayClient {
         public final java.util.List<String> createdReceipts = new java.util.concurrent.CopyOnWriteArrayList<>();
         public final java.util.List<String> refundedPayments = new java.util.concurrent.CopyOnWriteArrayList<>();
+        public final java.util.List<Long> refundedAmounts = new java.util.concurrent.CopyOnWriteArrayList<>();
         public final java.util.concurrent.atomic.AtomicBoolean failNext = new java.util.concurrent.atomic.AtomicBoolean();
+        public final AtomicReference<String> rejectNext = new AtomicReference<>();
+        public final AtomicInteger refundCalls = new AtomicInteger();
+        public final AtomicInteger refundCallsInTransaction = new AtomicInteger();
+        public volatile long refundDelayMs;
         private final AtomicInteger seq = new AtomicInteger();
+
+        public void reset() {
+            failNext.set(false);
+            rejectNext.set(null);
+            refundCalls.set(0);
+            refundCallsInTransaction.set(0);
+            refundDelayMs = 0;
+        }
 
         @Override
         public com.daze.payment.RazorpayClient.RazorpayOrderRef createOrder(long amountPaise, String receipt, java.util.Map<String, String> notes) {
@@ -75,8 +91,20 @@ public class TestBeans {
 
         @Override
         public com.daze.payment.RazorpayClient.RazorpayRefundRef refund(String paymentId, long amountPaise, String reason) {
+            refundCalls.incrementAndGet();
+            if (TransactionSynchronizationManager.isActualTransactionActive()) refundCallsInTransaction.incrementAndGet();
+            if (refundDelayMs > 0) {
+                try {
+                    Thread.sleep(refundDelayMs);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             if (failNext.getAndSet(false)) throw new com.daze.common.PaymentsUnavailableException();
+            String rejection = rejectNext.getAndSet(null);
+            if (rejection != null) throw new com.daze.payment.RazorpayRejectedException(rejection);
             refundedPayments.add(paymentId);
+            refundedAmounts.add(amountPaise);
             return new com.daze.payment.RazorpayClient.RazorpayRefundRef("rfnd_TEST" + seq.incrementAndGet());
         }
     }

@@ -11,4 +11,9 @@ public class PaymentsUnavailableException extends ApiException {
     public PaymentsUnavailableException() {
         this("payments are temporarily unavailable — please try again shortly");
     }
+
+    /** For subclasses that answer with another status (a refusal rather than an outage). */
+    protected PaymentsUnavailableException(HttpStatus status, String detail) {
+        super(status, detail);
+    }
 }

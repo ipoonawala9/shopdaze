@@ -37,7 +37,8 @@ public class TrackingQuery {
                 .optional();
     }
 
-    private List<TrackingEvent> events(String raw) {
+    /** Parses a shipment's stored {@code events} JSON (newest first). */
+    public List<TrackingEvent> events(String raw) {
         List<TrackingEvent> out = new ArrayList<>();
         for (JsonNode e : json.readTree(raw == null ? "[]" : raw)) {
             String at = e.path("at").isString() ? e.path("at").asString() : null;

@@ -10,11 +10,14 @@ import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Razorpay Orders and Refunds over REST with basic auth (key id : key secret). */
 public class HttpRazorpayClient implements RazorpayClient {
 
     private static final Logger log = LoggerFactory.getLogger(HttpRazorpayClient.class);
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private record OrderResponse(String id, long amount) {}
 
@@ -38,14 +41,40 @@ public class HttpRazorpayClient implements RazorpayClient {
         return new RazorpayOrderRef(res.id(), res.amount());
     }
 
+    /**
+     * A 4xx means Razorpay refused the refund and made none: that surfaces as {@link RazorpayRejectedException} with
+     * Razorpay's description. Anything else (5xx, timeout, unreadable answer) leaves it unknown whether a refund was made,
+     * and stays a plain {@link PaymentsUnavailableException}. A 408 is a timeout, so it is treated as unknown too.
+     */
     @Override
     public RazorpayRefundRef refund(String paymentId, long amountPaise, String reason) {
-        RefundResponse res = call("refund", () -> client.post().uri("/payments/{id}/refund", paymentId)
-                .header("Authorization", basicAuth())
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("amount", amountPaise, "notes", Map.of("reason", reason)))
-                .retrieve().body(RefundResponse.class));
+        RefundResponse res = call("refund", () -> {
+            try {
+                return client.post().uri("/payments/{id}/refund", paymentId)
+                        .header("Authorization", basicAuth())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body(Map.of("amount", amountPaise, "notes", Map.of("reason", reason)))
+                        .retrieve().body(RefundResponse.class);
+            } catch (RestClientResponseException e) {
+                int code = e.getStatusCode().value();
+                if (e.getStatusCode().is4xxClientError() && code != 408) {
+                    log.error("razorpay refund refused: status {}", code);
+                    throw new RazorpayRejectedException(description(e.getResponseBodyAsString()));
+                }
+                throw e;
+            }
+        });
         return new RazorpayRefundRef(res.id());
+    }
+
+    /** Razorpay's {@code error.description}, or null when the body isn't Razorpay's error JSON. */
+    private static String description(String body) {
+        try {
+            JsonNode d = JSON.readTree(body == null ? "" : body).path("error").path("description");
+            return d.isString() ? d.asString() : null;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     private <T> T call(String what, java.util.function.Supplier<T> request) {
