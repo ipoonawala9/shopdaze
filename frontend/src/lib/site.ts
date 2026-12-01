@@ -5,7 +5,6 @@ export const SITE = {
   phoneHref: "tel:+919284830809",
   instagram: "https://www.instagram.com/shopdaze.in",
   instagramHandle: "@shopdaze.in",
-  legalName: process.env.NEXT_PUBLIC_LEGAL_NAME || "Dazé",
 };
 
 export const NAV = [

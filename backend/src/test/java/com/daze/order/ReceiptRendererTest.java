@@ -22,7 +22,7 @@ class ReceiptRendererTest {
 
     @Test
     void containsOrderNumberRupeeAmountsAndNoTaxLine() throws Exception {
-        byte[] pdf = new ReceiptRenderer().render(order(), new BusinessSettings("Dazé", null, false, null), "riya@example.com");
+        byte[] pdf = new ReceiptRenderer().render(order(), new BusinessSettings("Dazé", null, false, null, null), "riya@example.com");
         String text = new PdfTextExtractor(new PdfReader(pdf)).getTextFromPage(1);
         assertThat(text).contains("DZ-10001", "₹2,647", "₹2,548", "Avocado Set", "receipt", "27 Nov 2026", "Riya", "Mumbai", "pay_ABC123");
         assertThat(text.toLowerCase()).doesNotContain("gst", "tax invoice");
@@ -30,7 +30,7 @@ class ReceiptRendererTest {
 
     @Test
     void gstEnabledIsRefused() {
-        assertThatThrownBy(() -> new ReceiptRenderer().render(order(), new BusinessSettings("Dazé", null, true, "27ABCDE1234F1Z5"), "x@y.z"))
+        assertThatThrownBy(() -> new ReceiptRenderer().render(order(), new BusinessSettings("Dazé", null, true, "27ABCDE1234F1Z5", null), "x@y.z"))
                 .isInstanceOf(UnsupportedOperationException.class)
                 .hasMessage("GST invoices arrive with GST registration");
     }

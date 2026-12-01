@@ -30,3 +30,23 @@ export type Category = { slug: string; name: string; imageUrl: string | null; pr
 export type Collection = { slug: string; name: string; description: string | null; bannerUrl: string | null };
 export type Suggestion = { slug: string; name: string; image: string | null; salePrice: number };
 export type SiteContent = { key: string; title: string; bodyMarkdown: string; updatedAt: string };
+
+export type HeroCta = { label: string; href: string };
+export type HeroSlide = {
+  mediaKind: "IMAGE" | "VIDEO";
+  mediaUrl: string;
+  /** A portrait crop used below 640 px. */
+  mobileMediaUrl: string | null;
+  /** The still shown while a video loads (VIDEO only). */
+  posterUrl: string | null;
+  alt: string;
+  eyebrow: string | null;
+  headline: string | null;
+  headlineAccent: string | null;
+  primaryCta: HeroCta | null;
+  secondaryCta: HeroCta | null;
+};
+export type Announcement = { enabled: boolean; text: string };
+export type SiteFooter = { legalName: string; registeredAddress: string | null; registrationLine: string | null };
+/** GET /api/site: the announcement (null when off), the hero banners and the footer's company details. */
+export type SiteChrome = { announcement: Announcement | null; heroSlides: HeroSlide[]; footer: SiteFooter };

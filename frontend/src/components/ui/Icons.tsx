@@ -26,3 +26,9 @@ export const PlusIcon = (p: SVGProps<SVGSVGElement>) => (
 export const MinusIcon = (p: SVGProps<SVGSVGElement>) => (
   <svg {...base} {...p}><path d="M5 12h14" /></svg>
 );
+export const ChevronLeftIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}><path d="M14.5 5.5 8 12l6.5 6.5" /></svg>
+);
+export const ChevronRightIcon = (p: SVGProps<SVGSVGElement>) => (
+  <svg {...base} {...p}><path d="M9.5 5.5 16 12l-6.5 6.5" /></svg>
+);

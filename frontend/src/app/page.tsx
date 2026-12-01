@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { AboutTeaser } from "@/components/home/AboutTeaser";
 import { CategoryTiles } from "@/components/home/CategoryTiles";
-import { Hero } from "@/components/home/Hero";
+import { HomeHero } from "@/components/home/HomeHero";
 import { InstagramTiles } from "@/components/home/InstagramTiles";
 import { JoinTheClub } from "@/components/home/JoinTheClub";
 import { TheDrop } from "@/components/home/TheDrop";
@@ -11,7 +11,10 @@ import { BlockSkeleton, GridSkeleton } from "@/components/ui/Skeletons";
 export default function Home() {
   return (
     <>
-      <Hero />
+      <h1 className="sr-only">dazé — playful prints, packed with your name</h1>
+      <Suspense fallback={<div className="h-[100svh] min-h-[540px] w-full bg-blush" />}>
+        <HomeHero />
+      </Suspense>
       <div className="space-y-24 pt-20 sm:space-y-32">
         <Suspense fallback={<Section title="what's on the menu?"><GridSkeleton /></Section>}>
           <TheDrop />

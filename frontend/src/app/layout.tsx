@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Allura, DM_Sans, Fredoka } from "next/font/google";
+import { Suspense } from "react";
 import { AuthProvider } from "@/components/auth/AuthProvider";
-import { AnnouncementBar } from "@/components/layout/AnnouncementBar";
 import { CookieBanner } from "@/components/layout/CookieBanner";
 import { Footer } from "@/components/layout/Footer";
+import { SiteAnnouncement, SiteFooter } from "@/components/layout/SiteParts";
 import { SiteChrome } from "@/components/layout/SiteChrome";
 import { SmoothScroll } from "@/components/layout/SmoothScroll";
 import { JoinTheClub } from "@/components/home/JoinTheClub";
@@ -30,11 +31,15 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
           skip to content
         </a>
         <AuthProvider>
-          <AnnouncementBar />
+          <Suspense fallback={<div aria-hidden="true" className="h-8 bg-pink-deep" />}>
+            <SiteAnnouncement />
+          </Suspense>
           <SiteChrome>
             <main id="main">{children}</main>
           </SiteChrome>
-          <Footer newsletter={<JoinTheClub />} />
+          <Suspense fallback={<Footer newsletter={<JoinTheClub />} legal={null} />}>
+            <SiteFooter newsletter={<JoinTheClub />} />
+          </Suspense>
         </AuthProvider>
         <CookieBanner />
         <SmoothScroll />

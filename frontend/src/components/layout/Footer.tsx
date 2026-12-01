@@ -2,8 +2,11 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { InstagramIcon } from "@/components/ui/Icons";
 import { NAV, POLICIES, SITE } from "@/lib/site";
+import type { SiteFooter } from "@/lib/types";
 
-export function Footer({ newsletter }: { newsletter?: ReactNode }) {
+/** `legal` comes from the business settings; null (API unreachable, or while loading) shows the brand name. */
+export function Footer({ newsletter, legal }: { newsletter?: ReactNode; legal: SiteFooter | null }) {
+  const legalName = legal?.legalName || SITE.name;
   const linkCls = "transition-colors hover:text-pink-deep";
   return (
     <footer className="mt-24 border-t border-line bg-blush/60">
@@ -51,9 +54,12 @@ export function Footer({ newsletter }: { newsletter?: ReactNode }) {
         </div>
       </div>
       <div className="border-t border-line">
-        <p className="mx-auto max-w-7xl px-4 py-5 text-xs text-muted sm:px-6">
-          © 2026 {SITE.legalName}. Dazé is a registered company. Prices in INR.
-        </p>
+        <div className="mx-auto max-w-7xl space-y-1 px-4 py-5 text-xs text-muted sm:px-6">
+          <p>© 2026 {legalName}. Dazé is a registered company.</p>
+          {legal?.registrationLine && <p>{legal.registrationLine}</p>}
+          {legal?.registeredAddress && <p className="whitespace-pre-line">{legal.registeredAddress}</p>}
+          <p>Prices in INR.</p>
+        </div>
       </div>
     </footer>
   );

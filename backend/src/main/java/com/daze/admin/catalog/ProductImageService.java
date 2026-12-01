@@ -50,7 +50,7 @@ public class ProductImageService {
     }
 
     /** Reads a requested kind; blank means IMAGE. */
-    static MediaKind kind(String requested) {
+    public static MediaKind kind(String requested) {
         if (requested == null || requested.isBlank()) {
             return MediaKind.IMAGE;
         }
