@@ -56,3 +56,8 @@ daze:
     base-url: ${DELHIVERY_BASE_URL:https://staging-express.delhivery.com}
     token: ${DELHIVERY_TOKEN:}
     webhook-token: ${DELHIVERY_WEBHOOK_TOKEN:}
+  admin:
+    path: ${ADMIN_PATH:}
+    totp-key: ${ADMIN_TOTP_KEY:}
+    ip-allowlist: ${ADMIN_IP_ALLOWLIST:}
+    bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}

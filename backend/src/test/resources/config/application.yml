@@ -9,5 +9,8 @@ daze:
   delhivery:
     token: tok_test
     webhook-token: whk_test_token_000000000000
+  admin:
+    path: test-admin-path-0123456789
+    totp-key: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
   scheduling:
     enabled: false
