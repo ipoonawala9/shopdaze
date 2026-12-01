@@ -18,11 +18,15 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
-/** Append-only audit trail. Rows are written in the caller's transaction so a rolled-back write leaves no trace. */
+/**
+ * Append-only audit trail. Rows are written in the caller's transaction so a rolled-back write leaves no trace.
+ * Redaction drops map keys (at any depth) whose lower-case form contains password, secret, token, totp, hash or
+ * recoverycode, or equals code. Ordinary fields such as hsnCode, postalCode and discountCode are kept.
+ */
 @Service
 public class AuditService {
 
-    private static final Set<String> SECRET_FRAGMENTS = Set.of("password", "secret", "token", "totp", "hash", "code");
+    private static final Set<String> SECRET_FRAGMENTS = Set.of("password", "secret", "token", "totp", "hash", "recoverycode");
     private static final int USER_AGENT_MAX = 300;
 
     private final JdbcClient jdbc;
@@ -98,7 +102,7 @@ public class AuditService {
 
     private static boolean isSecret(String key) {
         String k = key.toLowerCase(java.util.Locale.ROOT);
-        return SECRET_FRAGMENTS.stream().anyMatch(k::contains);
+        return k.equals("code") || SECRET_FRAGMENTS.stream().anyMatch(k::contains);
     }
 
     public static final class Actions {

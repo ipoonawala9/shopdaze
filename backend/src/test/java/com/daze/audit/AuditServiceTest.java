@@ -75,12 +75,32 @@ class AuditServiceTest extends ApiTestSupport {
     }
 
     @Test
+    void keepsOrdinaryCodeFields() {
+        String entity = "e-" + UUID.randomUUID();
+        audit.recordNow(admin(), "X", entity, null, null,
+                Map.of("hsnCode", "6204", "code", "123456", "recoveryCodes", java.util.List.of("a")));
+        String stored = jdbc.sql("select after::text from audit_log where entity = ?").param(entity).query(String.class).single();
+        assertThat(json.readTree(stored)).isEqualTo(json.readTree("{\"hsnCode\":\"6204\"}"));
+    }
+
+    @Test
+    void redactsInsideArrays() {
+        String entity = "e-" + UUID.randomUUID();
+        audit.recordNow(admin(), "X", entity, null, null,
+                Map.of("items", java.util.List.of(Map.of("tokenX", "a", "n", 1))));
+        String stored = jdbc.sql("select after::text from audit_log where entity = ?").param(entity).query(String.class).single();
+        assertThat(json.readTree(stored)).isEqualTo(json.readTree("{\"items\":[{\"n\":1}]}"));
+    }
+
+    @Test
     void appendOnly() {
         String entity = "e-" + UUID.randomUUID();
         audit.recordNow(admin(), "X", entity, null, null, null);
         assertThatThrownBy(() -> jdbc.sql("update audit_log set action='x'").update())
                 .isInstanceOf(DataAccessException.class).hasMessageContaining("append-only");
         assertThatThrownBy(() -> jdbc.sql("delete from audit_log").update())
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("append-only");
+        assertThatThrownBy(() -> jdbc.sql("truncate audit_log").update())
                 .isInstanceOf(DataAccessException.class).hasMessageContaining("append-only");
     }
 
