@@ -7,6 +7,8 @@ import com.daze.admin.catalog.dto.ImageAdd;
 import com.daze.admin.catalog.dto.ImageAltChange;
 import com.daze.admin.catalog.dto.ImageOrder;
 import com.daze.admin.catalog.dto.ImageView;
+import com.daze.admin.catalog.dto.MediaTicketRequest;
+import com.daze.media.MediaKind;
 import com.daze.admin.catalog.dto.ProductForm;
 import com.daze.admin.catalog.dto.StatusChange;
 import com.daze.admin.catalog.dto.StockChange;
@@ -83,12 +85,17 @@ class ProductAdminController {
 
     @PostMapping("/uploads/product-image")
     UploadTicket productImageTicket() {
-        return media.ticket(MediaService.PRODUCTS_FOLDER);
+        return media.ticket(MediaService.PRODUCTS_FOLDER, MediaKind.IMAGE);
+    }
+
+    @PostMapping("/uploads/product-media")
+    UploadTicket productMediaTicket(@RequestBody(required = false) MediaTicketRequest body) {
+        return media.ticket(MediaService.PRODUCTS_FOLDER, ProductImageService.kind(body == null ? null : body.kind()));
     }
 
     @PostMapping("/products/{id}/images")
     List<ImageView> addImage(@AuthenticationPrincipal AuthenticatedUser me, @PathVariable UUID id, @RequestBody ImageAdd body) {
-        return images.add(me.id(), id, body.image(), body.alt());
+        return images.add(me.id(), id, body.image(), body.alt(), body.kind());
     }
 
     @PatchMapping("/products/{id}/images/{imageId}")

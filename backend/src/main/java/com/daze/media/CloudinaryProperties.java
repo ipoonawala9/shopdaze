@@ -28,6 +28,14 @@ public record CloudinaryProperties(@DefaultValue("") String cloudName, @DefaultV
         return uploadUrl.isEmpty() ? "https://api.cloudinary.com/v1_1/" + cloudName + "/image/upload" : uploadUrl;
     }
 
+    /** Where videos are posted: the configured address with {@code /image/upload} swapped for {@code /video/upload}. */
+    public String videoUploadUrl() {
+        if (uploadUrl.isEmpty()) {
+            return "https://api.cloudinary.com/v1_1/" + cloudName + "/video/upload";
+        }
+        return uploadUrl.endsWith("/image/upload") ? uploadUrl.substring(0, uploadUrl.length() - "/image/upload".length()) + "/video/upload" : uploadUrl;
+    }
+
     /** Never prints the secret. */
     @Override
     public String toString() {

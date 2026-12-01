@@ -3,7 +3,7 @@ package com.daze.media;
 import java.util.regex.Pattern;
 
 /**
- * Which image addresses the shop accepts: a path on its own site, or an image on its own Cloudinary account. Anything
+ * Which image addresses the shop accepts: a path on its own site, or an image or video on its own Cloudinary account. Anything
  * else (other hosts, protocol-relative links, scripts, data URLs) is refused.
  */
 public final class ImageUrls {
@@ -26,7 +26,12 @@ public final class ImageUrls {
         if (cloudName == null || cloudName.isBlank() || !CLOUD_NAME.matcher(cloudName).matches()) {
             return false;
         }
-        String prefix = "https://res.cloudinary.com/" + cloudName + "/image/upload/";
-        return url.startsWith(prefix) && !url.contains("..") && CLOUD_REST.matcher(url.substring(prefix.length())).matches();
+        for (String type : new String[] {"image", "video"}) {
+            String prefix = "https://res.cloudinary.com/" + cloudName + "/" + type + "/upload/";
+            if (url.startsWith(prefix)) {
+                return !url.contains("..") && CLOUD_REST.matcher(url.substring(prefix.length())).matches();
+            }
+        }
+        return false;
     }
 }

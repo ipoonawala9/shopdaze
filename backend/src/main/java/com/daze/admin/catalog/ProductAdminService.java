@@ -99,7 +99,7 @@ public class ProductAdminService {
         var rows = jdbc.sql("""
                 select p.id, p.slug, p.name, p.status, p.sale_price_paise, pp.price_paise, p.mrp_paise, p.updated_at,
                        coalesce((select sum(v.stock) from product_variants v where v.product_id = p.id), 0) as stock_total,
-                       (select i.url from product_images i where i.product_id = p.id order by i.sort_order, i.id limit 1) as image_url
+                       (select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order, i.id limit 1) as image_url
                 from products p join product_prices pp on pp.product_id = p.id""" + where
                 + " order by p.updated_at desc, p.id limit :limit offset :offset");
         params.forEach(rows::param);
@@ -221,7 +221,7 @@ public class ProductAdminService {
         AdminProductView view = tx.execute(status -> {
             lock(id);
             if (target.equals("ACTIVE")) {
-                long images = jdbc.sql("select count(*) from product_images where product_id = :id").param("id", id).query(Long.class).single();
+                long images = jdbc.sql("select count(*) from product_images where product_id = :id and kind = 'IMAGE'").param("id", id).query(Long.class).single();
                 if (images == 0) {
                     throw new ConflictException(NEEDS_PHOTO);
                 }
@@ -319,9 +319,10 @@ public class ProductAdminService {
                 .query((rs, i) -> new VariantView(rs.getObject("id", UUID.class), rs.getString("size"), rs.getString("sku"),
                         rs.getInt("stock"), rs.getInt("held")))
                 .list();
-        List<ImageView> images = jdbc.sql("select id, url, alt, sort_order from product_images where product_id = :id order by sort_order, id")
+        List<ImageView> images = jdbc.sql("select id, url, alt, sort_order, kind, poster_url from product_images where product_id = :id order by sort_order, id")
                 .param("id", id)
-                .query((rs, i) -> new ImageView(rs.getObject("id", UUID.class), rs.getString("url"), rs.getString("alt"), rs.getInt("sort_order")))
+                .query((rs, i) -> new ImageView(rs.getObject("id", UUID.class), rs.getString("url"), rs.getString("alt"), rs.getInt("sort_order"),
+                        rs.getString("kind"), rs.getString("poster_url")))
                 .list();
         return new AdminProductView(r.id(), r.name(), r.slug(), r.nickname(), r.description(), r.care(), r.fit(), r.colour(),
                 r.families(), r.tags(), r.category(), collections, r.mrp(), r.sale(), r.weight(), r.hsn(), r.featured(), r.rank(),

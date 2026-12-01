@@ -256,7 +256,7 @@ public class CheckoutService {
                         insert into order_items (order_id, product_id, variant_id, product_name, slug, size, image_url,
                           unit_price_paise, mrp_paise, qty, hsn_code, line_total_paise)
                         select :order, p.id, v.id, p.name, p.slug, v.size,
-                          (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1),
+                          (select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order limit 1),
                           pp.price_paise, p.mrp_paise, ci.qty, p.hsn_code, pp.price_paise * ci.qty
                         from carts c join cart_items ci on ci.cart_id = c.id join product_variants v on v.id = ci.variant_id
                         join products p on p.id = v.product_id join product_prices pp on pp.product_id = p.id

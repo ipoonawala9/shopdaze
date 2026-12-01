@@ -41,4 +41,12 @@ class ImageUrlsTest {
         assertThat(ImageUrls.allowed("https://res.cloudinary.com//image/upload/v1/a.jpg", "")).isFalse();
         assertThat(ImageUrls.allowed("https://res.cloudinary.com/daze-test/image/upload/v1/a.jpg", null)).isFalse();
     }
+
+    @Test
+    void acceptsOwnCloudVideosOnly() {
+        assertThat(ImageUrls.allowed("https://res.cloudinary.com/daze-test/video/upload/q_auto/v1/a.mp4", CLOUD)).isTrue();
+        assertThat(ImageUrls.allowed("https://res.cloudinary.com/daze-test/video/upload/so_0,f_jpg,q_auto/v1/a.jpg", CLOUD)).isTrue();
+        assertThat(ImageUrls.allowed("https://res.cloudinary.com/someone-else/video/upload/v1/a.mp4", CLOUD)).isFalse();
+        assertThat(ImageUrls.allowed("https://res.cloudinary.com/daze-test/raw/upload/v1/a.mp4", CLOUD)).isFalse();
+    }
 }

@@ -22,7 +22,7 @@ export type ProductDetail = ProductCardData & {
   fabricCare: string;
   sizeFit: string;
   category: { slug: string; name: string };
-  images: { url: string; alt: string }[];
+  images: { url: string; alt: string; kind?: "IMAGE" | "VIDEO"; posterUrl?: string | null }[];
   sizes: { size: Size; inStock: boolean }[];
 };
 

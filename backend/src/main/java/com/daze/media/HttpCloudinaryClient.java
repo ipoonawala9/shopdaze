@@ -34,7 +34,16 @@ class HttpCloudinaryClient implements CloudinaryClient {
 
     @Override
     public void destroy(String publicId) {
-        String url = destroyUrl();
+        destroy(publicId, "image");
+    }
+
+    @Override
+    public void destroyVideo(String publicId) {
+        destroy(publicId, "video");
+    }
+
+    private void destroy(String publicId, String resourceType) {
+        String url = destroyUrl(resourceType);
         if (publicId == null || publicId.isBlank() || !props.configured() || url == null) {
             return;
         }
@@ -48,14 +57,14 @@ class HttpCloudinaryClient implements CloudinaryClient {
                 form.add("signature", signer.sign(Map.of("public_id", publicId, "timestamp", Long.toString(timestamp))));
                 client.post().uri(url).contentType(MediaType.APPLICATION_FORM_URLENCODED).body(form).retrieve().toBodilessEntity();
             } catch (RuntimeException e) {
-                log.warn("could not delete an image from Cloudinary: {}", e.getClass().getSimpleName());
+                log.warn("could not delete a file from Cloudinary: {}", e.getClass().getSimpleName());
             }
         });
     }
 
     /** The destroy address next to the upload address; null when uploads go somewhere that isn't Cloudinary (e2e). */
-    private String destroyUrl() {
-        String upload = props.uploadUrl();
+    private String destroyUrl(String resourceType) {
+        String upload = "video".equals(resourceType) ? props.videoUploadUrl() : props.uploadUrl();
         if (!upload.startsWith("https://") || !upload.endsWith("/upload")) {
             return null;
         }

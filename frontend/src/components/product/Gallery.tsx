@@ -4,7 +4,8 @@ import Image from "next/image";
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 
-export function Gallery({ images, name }: { images: { url: string; alt: string }[]; name: string }) {
+export function Gallery({ images: media, name }: { images: { url: string; alt: string; kind?: "IMAGE" | "VIDEO" }[]; name: string }) {
+  const images = media.filter((m) => m.kind !== "VIDEO");
   const [zoom, setZoom] = useState<number | null>(null);
   const [active, setActive] = useState(0);
   if (!images.length) return <div className="aspect-[3/4] rounded-3xl bg-blush" />;

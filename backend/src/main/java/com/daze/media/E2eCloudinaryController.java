@@ -33,7 +33,7 @@ class E2eCloudinaryController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("public_id", publicId);
         out.put("version", 1);
-        out.put("format", "png");
+        out.put("format", allowedFormats.contains("mp4") ? "mp4" : "png");
         out.put("signature", signer.sign(Map.of("public_id", publicId, "version", "1")));
         return out;
     }

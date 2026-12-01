@@ -48,7 +48,7 @@ public class CartService {
     public CartView get(UUID userId) {
         List<CartLineView> lines = jdbc.sql("""
                         select p.slug, p.name, v.size, pp.price_paise, p.mrp_paise, p.status, ci.qty,
-                               (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1) as image,
+                               (select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order limit 1) as image,
                                """ + Availability.forShopper("v") + """
                          as available
                         from carts c join cart_items ci on ci.cart_id = c.id

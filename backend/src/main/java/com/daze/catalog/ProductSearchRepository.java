@@ -31,8 +31,8 @@ public class ProductSearchRepository {
     private static final String FROM = " from products p join categories c on c.id = p.category_id" + PriceRules.JOIN;
     private static final String HAYSTACK = "lower(p.name || ' ' || coalesce(p.nickname, ''))";
     private static final String CARD_COLUMNS = "p.slug, p.name, p.colour_label, p.mrp_paise, " + PriceRules.PRICE + " as price_paise, " + """
-            (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1) as image,
-            (select i.url from product_images i where i.product_id = p.id order by i.sort_order offset 1 limit 1) as hover_image,
+            (select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order limit 1) as image,
+            (select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order offset 1 limit 1) as hover_image,
             not exists (select 1 from product_variants v where v.product_id = p.id and """ + Availability.of("v") + """
              > 0) as sold_out""";
 
@@ -90,7 +90,7 @@ public class ProductSearchRepository {
             rank += " + ts_rank(p.search_vector, to_tsquery('simple', :pq))";
         }
         return jdbc.sql("select p.slug, p.name, " + PriceRules.PRICE + " as price_paise,"
-                        + " (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1) as image"
+                        + " (select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order limit 1) as image"
                         + " from products p" + PriceRules.JOIN + "where p.status = 'ACTIVE' and " + match
                         + " order by " + rank + " desc, p.featured_rank nulls last, p.slug limit :limit")
                 .params(params)

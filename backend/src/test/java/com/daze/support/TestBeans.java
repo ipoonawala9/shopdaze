@@ -152,11 +152,23 @@ public class TestBeans {
             destroyed.add(publicId);
         }
 
+        private final java.util.List<String> destroyedVideos = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override
+        public void destroyVideo(String publicId) {
+            destroyedVideos.add(publicId);
+        }
+
+        public java.util.List<String> destroyedVideos() {
+            return java.util.List.copyOf(destroyedVideos);
+        }
+
         public java.util.List<String> destroyed() {
             return java.util.List.copyOf(destroyed);
         }
 
         public void clear() {
+            destroyedVideos.clear();
             destroyed.clear();
         }
     }

@@ -10,7 +10,8 @@ public record ProductDetail(
 
     public record CategoryRef(String slug, String name) {}
 
-    public record ImageDto(String url, String alt) {}
+    /** A photo or video; {@code posterUrl} is a still frame, set for videos only. */
+    public record ImageDto(String url, String alt, String kind, String posterUrl) {}
 
     public record SizeDto(String size, boolean inStock) {}
 }

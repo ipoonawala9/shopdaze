@@ -254,4 +254,96 @@ class ProductImageApiTest extends AdminTestSupport {
         admin.post("/api/admin/products/" + id + "/images", add(upload("daze/products/a1", 7, "jpg"), "x"))
                 .andExpect(status().isServiceUnavailable());
     }
+
+    private Map<String, Object> addVideo(String publicId, String format) {
+        Map<String, Object> m = add(upload(publicId, 9, format), "a short clip");
+        m.put("kind", "VIDEO");
+        return m;
+    }
+
+    private JsonNode addVideoOk(String productId, String publicId) throws Exception {
+        return json.readTree(admin.post("/api/admin/products/" + productId + "/images", addVideo(publicId, "mp4"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    @Test
+    void videoTicketHasVideoUrlAndLimits() throws Exception {
+        String body = admin.post("/api/admin/uploads/product-media", Map.of("kind", "VIDEO")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.folder").value("daze/products")).andExpect(jsonPath("$.maxBytes").value(104857600))
+                .andExpect(jsonPath("$.allowedFormats").value("mp4,mov,webm")).andExpect(jsonPath("$.kind").value("VIDEO"))
+                .andReturn().getResponse().getContentAsString();
+        JsonNode t = json.readTree(body);
+        assertThat(t.get("uploadUrl").asString()).isEqualTo("https://api.cloudinary.com/v1_1/daze-test/video/upload");
+        assertThat(signer.matches(Map.of("allowed_formats", "mp4,mov,webm", "folder", "daze/products",
+                "timestamp", t.get("timestamp").asString()), t.get("signature").asString())).isTrue();
+        admin.post("/api/admin/uploads/product-media", Map.of("kind", "IMAGE")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.kind").value("IMAGE")).andExpect(jsonPath("$.maxBytes").value(10485760));
+        admin.post("/api/admin/uploads/product-media", Map.of("kind", "AUDIO")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void addVideoStoresPosterAndKind() throws Exception {
+        String id = newProduct("DRAFT");
+        JsonNode out = addVideoOk(id, "daze/products/v1");
+        assertThat(out.get(0).get("kind").asString()).isEqualTo("VIDEO");
+        assertThat(out.get(0).get("url").asString()).isEqualTo("https://res.cloudinary.com/daze-test/video/upload/q_auto/v9/daze/products/v1.mp4");
+        assertThat(out.get(0).get("posterUrl").asString())
+                .isEqualTo("https://res.cloudinary.com/daze-test/video/upload/so_0,f_jpg,q_auto/v9/daze/products/v1.jpg");
+        // a video needs a video format, and an image can't pass as one
+        admin.post("/api/admin/products/" + id + "/images", addVideo("daze/products/v2", "jpg")).andExpect(status().isBadRequest());
+        admin.post("/api/admin/products/" + id + "/images", addVideo("daze/exchanges/x/v2", "mp4")).andExpect(status().isBadRequest());
+        Map<String, Object> asImage = add(upload("daze/products/v3", 9, "mp4"), "x");
+        admin.post("/api/admin/products/" + id + "/images", asImage).andExpect(status().isBadRequest());
+        // removing it destroys a video, not an image
+        admin.delete("/api/admin/products/" + id + "/images/" + out.get(0).get("id").asString(), null).andExpect(status().isOk());
+        assertThat(cloudinary.destroyedVideos()).containsExactly("daze/products/v1");
+    }
+
+    @Test
+    void fourthVideoIs409() throws Exception {
+        String id = newProduct("DRAFT");
+        for (int i = 0; i < 3; i++) {
+            addVideoOk(id, "daze/products/v" + i);
+        }
+        admin.post("/api/admin/products/" + id + "/images", addVideo("daze/products/v3", "mp4")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("a product can have up to 3 videos"));
+        addOk(id, "daze/products/a1", "photo");
+        assertThat(imageCount(id)).isEqualTo(4);
+    }
+
+    @Test
+    void publishNeedsAnImageNotJustVideo() throws Exception {
+        String id = newProduct("DRAFT");
+        addVideoOk(id, "daze/products/v1");
+        admin.post("/api/admin/products/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isConflict());
+        addOk(id, "daze/products/a1", "photo");
+        admin.post("/api/admin/products/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isOk());
+    }
+
+    @Test
+    void lastImageCantGoEvenWithVideos() throws Exception {
+        String id = newProduct("DRAFT");
+        addVideoOk(id, "daze/products/v1");
+        String imageId = addOk(id, "daze/products/a1", "photo").get(1).get("id").asString();
+        admin.post("/api/admin/products/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isOk());
+        admin.delete("/api/admin/products/" + id + "/images/" + imageId, null).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("a published product needs at least one photo"));
+        assertThat(imageCount(id)).isEqualTo(2);
+    }
+
+    @Test
+    void productDetailListsMediaWithKind() throws Exception {
+        String id = newProduct("DRAFT");
+        addVideoOk(id, "daze/products/v1");
+        addOk(id, "daze/products/a1", "photo");
+        admin.post("/api/admin/products/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isOk());
+        String slug = jdbc.sql("select slug from products where id = :id").param("id", UUID.fromString(id)).query(String.class).single();
+        JsonNode detail = json.readTree(client().get("/api/products/" + slug).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(detail.get("images")).hasSize(2);
+        assertThat(detail.get("images").get(0).get("kind").asString()).isEqualTo("VIDEO");
+        assertThat(detail.get("images").get(0).get("posterUrl").asString()).contains("/video/upload/so_0,f_jpg");
+        assertThat(detail.get("images").get(1).get("kind").asString()).isEqualTo("IMAGE");
+        // the card thumbnail is the first photo, not the clip
+        assertThat(detail.get("image").asString()).endsWith("/daze/products/a1.jpg");
+    }
 }

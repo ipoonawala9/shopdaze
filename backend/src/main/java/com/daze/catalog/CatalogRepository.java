@@ -63,16 +63,17 @@ public class CatalogRepository {
                 .optional();
 
         return row.map(r -> {
-            List<ImageDto> images = jdbc.sql("select url, alt from product_images where product_id = :id order by sort_order")
-                    .param("id", r.id()).query((rs, i) -> new ImageDto(rs.getString("url"), rs.getString("alt"))).list();
+            List<ImageDto> images = jdbc.sql("select url, alt, kind, poster_url from product_images where product_id = :id order by sort_order, id")
+                    .param("id", r.id()).query((rs, i) -> new ImageDto(rs.getString("url"), rs.getString("alt"), rs.getString("kind"), rs.getString("poster_url"))).list();
             List<SizeDto> sizes = jdbc.sql("""
                             select v.size, """ + Availability.of("v") + """
                              > 0 as in_stock from product_variants v
                             where v.product_id = :id order by array_position(array['XS','S','M','L'], v.size)""")
                     .param("id", r.id()).param("now", java.sql.Timestamp.from(clock.instant())).query((rs, i) -> new SizeDto(rs.getString("size"), rs.getBoolean("in_stock"))).list();
             boolean soldOut = sizes.stream().noneMatch(SizeDto::inStock);
-            String image = images.isEmpty() ? null : images.get(0).url();
-            String hover = images.size() < 2 ? null : images.get(1).url();
+            List<ImageDto> photos = images.stream().filter(m -> "IMAGE".equals(m.kind())).toList();
+            String image = photos.isEmpty() ? null : photos.get(0).url();
+            String hover = photos.size() < 2 ? null : photos.get(1).url();
             return new ProductDetail(r.slug(), r.name(), r.nickname(), r.colourLabel(), r.mrp(), r.sale(),
                     ProductCard.discountPercent(r.mrp(), r.sale()), image, hover, soldOut, r.description(),
                     r.fabricCare(), r.sizeFit(), new CategoryRef(r.categorySlug(), r.categoryName()), images, sizes);

@@ -6,8 +6,10 @@ import com.daze.common.BadRequestException;
 import com.daze.common.ConflictException;
 import com.daze.common.NotFoundException;
 import com.daze.media.CloudinaryClient;
+import com.daze.media.MediaKind;
 import com.daze.media.MediaService;
 import com.daze.media.UploadedImage;
+import com.daze.media.VerifiedMedia;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,6 +27,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class ProductImageService {
 
     static final int MAX_IMAGES = 12;
+    static final int MAX_VIDEOS = 3;
     static final String REORDER_STALE = "refresh and try reordering again";
     static final String LAST_PHOTO = "a published product needs at least one photo";
     private static final String NOT_FOUND = "product not found";
@@ -46,16 +49,36 @@ public class ProductImageService {
         this.products = products;
     }
 
-    public List<ImageView> add(UUID actor, UUID productId, UploadedImage image, String alt) {
+    /** Reads a requested kind; blank means IMAGE. */
+    static MediaKind kind(String requested) {
+        if (requested == null || requested.isBlank()) {
+            return MediaKind.IMAGE;
+        }
+        try {
+            return MediaKind.valueOf(requested.trim().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new BadRequestException("kind must be IMAGE or VIDEO");
+        }
+    }
+
+    public List<ImageView> add(UUID actor, UUID productId, UploadedImage image, String alt, String requestedKind) {
+        MediaKind kind = kind(requestedKind);
         FormErrors.Collector errors = new FormErrors.Collector();
         String cleanAlt = Fields.line(errors, "alt", alt, 1, 200);
         errors.throwIfAny();
-        String url = media.verify(image, MediaService.PRODUCTS_FOLDER);
+        VerifiedMedia verified = media.verify(image, MediaService.PRODUCTS_FOLDER, kind);
         List<ImageView> views = tx.execute(status -> {
             lock(productId);
             long count = jdbc.sql("select count(*) from product_images where product_id = :p").param("p", productId).query(Long.class).single();
             if (count >= MAX_IMAGES) {
-                throw new ConflictException("a product can have at most " + MAX_IMAGES + " photos");
+                throw new ConflictException("a product can have at most " + MAX_IMAGES + " photos and videos");
+            }
+            if (kind == MediaKind.VIDEO) {
+                long videos = jdbc.sql("select count(*) from product_images where product_id = :p and kind = 'VIDEO'").param("p", productId)
+                        .query(Long.class).single();
+                if (videos >= MAX_VIDEOS) {
+                    throw new ConflictException("a product can have up to " + MAX_VIDEOS + " videos");
+                }
             }
             boolean duplicate = jdbc.sql("select exists (select 1 from product_images where product_id = :p and cloudinary_public_id = :id)")
                     .param("p", productId).param("id", image.publicId()).query(Boolean.class).single();
@@ -63,14 +86,16 @@ public class ProductImageService {
                 throw new ConflictException("that photo is already on this product");
             }
             UUID id = jdbc.sql("""
-                            insert into product_images (product_id, url, cloudinary_public_id, alt, sort_order)
-                            values (:p, :url, :pid, :alt, coalesce((select max(sort_order) + 1 from product_images where product_id = :p), 0))
+                            insert into product_images (product_id, url, cloudinary_public_id, alt, sort_order, kind, poster_url)
+                            values (:p, :url, :pid, :alt, coalesce((select max(sort_order) + 1 from product_images where product_id = :p), 0),
+                              :kind, :poster)
                             returning id""")
-                    .param("p", productId).param("url", url).param("pid", image.publicId()).param("alt", cleanAlt)
+                    .param("p", productId).param("url", verified.url()).param("kind", kind.name()).param("poster", verified.posterUrl()).param("pid", image.publicId()).param("alt", cleanAlt)
                     .query(UUID.class).single();
             Map<String, Object> after = new LinkedHashMap<>();
             after.put("imageId", id);
             after.put("publicId", image.publicId());
+            after.put("kind", kind.name());
             after.put("alt", cleanAlt);
             audit.record(actor, AuditService.Actions.IMAGE_ADDED, "product", productId.toString(), null, after);
             return images(productId);
@@ -117,16 +142,17 @@ public class ProductImageService {
     }
 
     public List<ImageView> remove(UUID actor, UUID productId, UUID imageId) {
-        record Removed(List<ImageView> views, String publicId) {}
+        record Removed(List<ImageView> views, String publicId, String kind) {}
         Removed removed = tx.execute(status -> {
             String productStatus = lock(productId);
-            record Row(String publicId, String alt) {}
-            Row row = jdbc.sql("select cloudinary_public_id, alt from product_images where id = :i and product_id = :p")
+            record Row(String publicId, String alt, String kind) {}
+            Row row = jdbc.sql("select cloudinary_public_id, alt, kind from product_images where id = :i and product_id = :p")
                     .param("i", imageId).param("p", productId)
-                    .query((rs, n) -> new Row(rs.getString("cloudinary_public_id"), rs.getString("alt")))
+                    .query((rs, n) -> new Row(rs.getString("cloudinary_public_id"), rs.getString("alt"), rs.getString("kind")))
                     .optional().orElseThrow(() -> new NotFoundException("photo not found"));
-            long count = jdbc.sql("select count(*) from product_images where product_id = :p").param("p", productId).query(Long.class).single();
-            if ("ACTIVE".equals(productStatus) && count <= 1) {
+            long photos = jdbc.sql("select count(*) from product_images where product_id = :p and kind = 'IMAGE'").param("p", productId)
+                    .query(Long.class).single();
+            if ("ACTIVE".equals(productStatus) && "IMAGE".equals(row.kind()) && photos <= 1) {
                 throw new ConflictException(LAST_PHOTO);
             }
             jdbc.sql("delete from product_images where id = :i").param("i", imageId).update();
@@ -134,12 +160,17 @@ public class ProductImageService {
             before.put("imageId", imageId);
             before.put("publicId", row.publicId());
             before.put("alt", row.alt());
+            before.put("kind", row.kind());
             audit.record(actor, AuditService.Actions.IMAGE_REMOVED, "product", productId.toString(), before, null);
-            return new Removed(images(productId), row.publicId());
+            return new Removed(images(productId), row.publicId(), row.kind());
         });
         products.published();
         if (removed.publicId() != null && !removed.publicId().isBlank()) {
-            cloudinary.destroy(removed.publicId());
+            if ("VIDEO".equals(removed.kind())) {
+                cloudinary.destroyVideo(removed.publicId());
+            } else {
+                cloudinary.destroy(removed.publicId());
+            }
         }
         return removed.views();
     }
@@ -151,9 +182,10 @@ public class ProductImageService {
     }
 
     private List<ImageView> images(UUID productId) {
-        return jdbc.sql("select id, url, alt, sort_order from product_images where product_id = :id order by sort_order, id")
+        return jdbc.sql("select id, url, alt, sort_order, kind, poster_url from product_images where product_id = :id order by sort_order, id")
                 .param("id", productId)
-                .query((rs, i) -> new ImageView(rs.getObject("id", UUID.class), rs.getString("url"), rs.getString("alt"), rs.getInt("sort_order")))
+                .query((rs, i) -> new ImageView(rs.getObject("id", UUID.class), rs.getString("url"), rs.getString("alt"), rs.getInt("sort_order"),
+                        rs.getString("kind"), rs.getString("poster_url")))
                 .list();
     }
 }
