@@ -1,13 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Allura, DM_Sans, Fredoka } from "next/font/google";
-import { Suspense } from "react";
-import { AuthProvider } from "@/components/auth/AuthProvider";
-import { CookieBanner } from "@/components/layout/CookieBanner";
-import { Footer } from "@/components/layout/Footer";
-import { SiteAnnouncement, SiteFooter } from "@/components/layout/SiteParts";
-import { SiteChrome } from "@/components/layout/SiteChrome";
-import { SmoothScroll } from "@/components/layout/SmoothScroll";
-import { JoinTheClub } from "@/components/home/JoinTheClub";
 import "./globals.css";
 
 const fredoka = Fredoka({ subsets: ["latin"], weight: ["500", "600"], variable: "--font-fredoka", display: "swap" });
@@ -23,6 +15,7 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#fff8f3" };
 
+/** html, body, fonts and the skip link. The storefront's chrome lives in (shop)/layout; the console has its own. */
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en-IN" className={`${fredoka.variable} ${dmSans.variable} ${allura.variable}`}>
@@ -30,19 +23,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-cream">
           skip to content
         </a>
-        <AuthProvider>
-          <Suspense fallback={<div aria-hidden="true" className="h-8 bg-pink-deep" />}>
-            <SiteAnnouncement />
-          </Suspense>
-          <SiteChrome>
-            <main id="main">{children}</main>
-          </SiteChrome>
-          <Suspense fallback={<Footer newsletter={<JoinTheClub />} legal={null} />}>
-            <SiteFooter newsletter={<JoinTheClub />} />
-          </Suspense>
-        </AuthProvider>
-        <CookieBanner />
-        <SmoothScroll />
+        {children}
       </body>
     </html>
   );
