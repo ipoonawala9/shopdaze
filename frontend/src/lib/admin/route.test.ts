@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveAdminRoute } from "./route";
+import { isValidAdminPath, resolveAdminRoute } from "./route";
 
 const SECRET = "k7Qp-2vX_9mLr4Tz";
 
@@ -43,5 +43,12 @@ describe("resolveAdminRoute", () => {
     for (const p of ["/", "/shop", "/shop/dresses", "/products/avocado-set", "/account/orders", "/login"]) {
       expect(resolveAdminRoute(p, SECRET)).toEqual({ kind: "pass" });
     }
+  });
+
+  it("refusesAPathThatShadowsTheInternalOne", () => {
+    expect(isValidAdminPath("admin-console-0123456789")).toBe(false);
+    expect(isValidAdminPath("Admin-Console_abcdefghij")).toBe(false);
+    expect(resolveAdminRoute("/admin-console-0123456789/login", "admin-console-0123456789")).toEqual({ kind: "hidden" });
+    expect(isValidAdminPath(SECRET)).toBe(true);
   });
 });

@@ -37,7 +37,7 @@ export function EnrolForm({ token, enrol, onDone }: { token: string; enrol: Enro
 
   return (
     <div>
-      <h2 className="text-base font-semibold lowercase">set up 2-step verification</h2>
+      <h2 className="font-sans text-base font-semibold lowercase">set up 2-step verification</h2>
       <p className="mt-1 text-sm text-muted">scan this with an authenticator app (google authenticator, 1password, authy…).</p>
       <div className="mt-4 flex flex-col items-center gap-4 sm:flex-row sm:items-start">
         <QrCode value={enrol.otpauthUri} />

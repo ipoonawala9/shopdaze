@@ -29,7 +29,7 @@ export function RecoveryCodes({ codes, onContinue, continueLabel = "continue" }:
 
   return (
     <div>
-      <h2 className="text-base font-semibold lowercase">your recovery codes</h2>
+      <h2 className="font-sans text-base font-semibold lowercase">your recovery codes</h2>
       <p className="mt-1 text-sm text-muted">if you lose your phone, each of these signs you in once. this is the only time they&apos;re shown.</p>
       <ol className="mt-4 grid grid-cols-2 gap-x-4 gap-y-1.5 rounded-xl border border-ink/10 bg-white p-4 font-mono text-sm tabular-nums">
         {codes.map((c) => <li key={c}>{c}</li>)}

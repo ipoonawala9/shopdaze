@@ -9,8 +9,10 @@ const VALID_ADMIN_PATH = /^[A-Za-z0-9_-]{16,64}$/;
 
 export type AdminRoute = { kind: "admin"; target: string } | { kind: "hidden" } | { kind: "pass" };
 
+/** 16–64 URL-safe characters, and never one that starts like the internal path (which is always hidden). */
 export function isValidAdminPath(adminPath: string | undefined): adminPath is string {
-  return typeof adminPath === "string" && VALID_ADMIN_PATH.test(adminPath);
+  return typeof adminPath === "string" && VALID_ADMIN_PATH.test(adminPath)
+    && !adminPath.toLowerCase().startsWith(ADMIN_INTERNAL.slice(1));
 }
 
 function decoded(pathname: string): string {
