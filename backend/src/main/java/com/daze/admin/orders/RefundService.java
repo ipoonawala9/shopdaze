@@ -177,11 +177,15 @@ public class RefundService {
         return result.view();
     }
 
-    /** What a manual refund could still return on this order now: 0 when there's no payment to refund. */
+    /**
+     * What a manual refund could still return on this order now: 0 when there's no payment to refund, or when there are
+     * several candidates (those go through the Razorpay dashboard). Never throws for that, so the order detail always opens.
+     */
     public long refundablePaise(UUID orderId) {
         Order order = jdbc.sql(ORDER + " where id = :id").param("id", orderId).query(RefundService::order).optional()
                 .orElseThrow(NotFoundException::new);
-        return refundablePayment(order).map(p -> Math.max(0, p.amount() - committed(p.id()))).orElse(0L);
+        List<Payment> candidates = candidatePayments(order);
+        return candidates.size() == 1 ? Math.max(0, candidates.getFirst().amount() - committed(candidates.getFirst().id())) : 0L;
     }
 
     // ---- step 1 -------------------------------------------------------------------------------------------------------
@@ -231,10 +235,18 @@ public class RefundService {
      * refund (or a manual refund pending) are used. Exactly one → that one; none → empty; several → 409 (the dashboard).
      */
     private Optional<Payment> refundablePayment(Order order) {
-        if (!"SALE".equals(order.kind()) || !List.of("PAID", "NEEDS_ATTENTION", "REFUNDED").contains(order.status())) {
-            return Optional.empty();
+        List<Payment> candidates = candidatePayments(order);
+        if (candidates.size() > 1) {
+            throw new ConflictException(SEVERAL_PAYMENTS);
         }
-        List<Payment> candidates = jdbc.sql("""
+        return candidates.stream().findFirst();
+    }
+
+    private List<Payment> candidatePayments(Order order) {
+        if (!"SALE".equals(order.kind()) || !List.of("PAID", "NEEDS_ATTENTION", "REFUNDED").contains(order.status())) {
+            return List.of();
+        }
+        return jdbc.sql("""
                         select p.razorpay_payment_id, coalesce(p.amount_paise, o.total_paise) as amount, p.status
                         from payments p join orders o on o.id = p.order_id
                         where p.order_id = :o and p.status in ('CAPTURED', 'AUTHORIZED')
@@ -247,10 +259,6 @@ public class RefundService {
                         order by p.created_at, p.razorpay_payment_id""")
                 .param("p", order.paymentId()).param("o", order.id())
                 .query((rs, i) -> new Payment(rs.getString(1), rs.getLong(2), rs.getString(3))).list();
-        if (candidates.size() > 1) {
-            throw new ConflictException(SEVERAL_PAYMENTS);
-        }
-        return candidates.stream().findFirst();
     }
 
     /** Refunded or on its way back: SUCCEEDED and PENDING refunds of every kind on the payment. */

@@ -344,6 +344,10 @@ class RefundServiceTest extends AdminOrdersTestSupport {
         refund(m.number(), 1000, "which one", false).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("this order has more than one payment — refund it from the Razorpay dashboard"));
         assertThat(refundRows(m.number())).isZero();
+        // the order still opens: both payments listed, nothing refundable here
+        JsonNode d = detail(m.number());
+        assertThat(d.path("payments")).hasSize(2);
+        assertThat(d.path("refundablePaise").asLong()).isZero();
     }
 
     @Test
