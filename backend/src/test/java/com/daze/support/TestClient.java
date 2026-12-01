@@ -45,6 +45,10 @@ public final class TestClient {
         return perform(withJson(MockMvcRequestBuilders.put(path), body));
     }
 
+    public ResultActions patch(String path, Object body) throws Exception {
+        return perform(withJson(MockMvcRequestBuilders.patch(path), body));
+    }
+
     public ResultActions delete(String path, Object body) throws Exception {
         return perform(withJson(MockMvcRequestBuilders.delete(path), body));
     }

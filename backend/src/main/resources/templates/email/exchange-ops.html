@@ -11,6 +11,7 @@
 <p style="background:#FBE4EE;border-radius:12px;padding:12px 16px;"><span th:text="${product}">Avocado Set</span>: size <strong th:text="${fromSize}">M</strong> → <strong th:text="${toSize}">L</strong> <span th:text="|(qty ${qty})|">(qty 1)</span></p>
 <p>customer: <span th:text="${customerEmail}">email</span></p>
 <p>reason: <span th:text="${reason}">reason</span></p>
+<p th:if="${!#lists.isEmpty(photos)}">photos:<br><a th:each="p : ${photos}" th:href="${p}" th:text="${p}" style="display:block;word-break:break-all;color:#C2457E;">photo link</a></p>
 <p style="font-size:13px;">approve or reject it from the admin dashboard.</p>
 <p style="text-align:center;margin:28px 0;"><a th:href="${link}" style="background:#C2457E;color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:999px;font-weight:bold;display:inline-block;">view the order</a></p>
 </td></tr>

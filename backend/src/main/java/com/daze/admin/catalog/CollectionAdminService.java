@@ -7,13 +7,13 @@ import com.daze.catalog.CatalogService;
 import com.daze.common.BadRequestException;
 import com.daze.common.ConflictException;
 import com.daze.common.NotFoundException;
+import com.daze.media.CloudinaryProperties;
 import com.daze.media.ImageUrls;
 import com.daze.storefront.StorefrontRevalidator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -35,13 +35,13 @@ public class CollectionAdminService {
     private final String cloudName;
 
     CollectionAdminService(JdbcClient jdbc, TransactionTemplate tx, AuditService audit, CatalogService catalog,
-            StorefrontRevalidator revalidator, @Value("${daze.cloudinary.cloud-name:}") String cloudName) {
+            StorefrontRevalidator revalidator, CloudinaryProperties cloudinary) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.audit = audit;
         this.catalog = catalog;
         this.revalidator = revalidator;
-        this.cloudName = cloudName;
+        this.cloudName = cloudinary.cloudName();
     }
 
     private record Clean(String name, String slug, String description, String bannerUrl, int sortOrder) {}

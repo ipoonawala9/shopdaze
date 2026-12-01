@@ -48,3 +48,10 @@ export type OrderDetail = {
   receiptAvailable: boolean; canRetryPayment: boolean; paymentReference: string | null; tracking: Tracking | null;
   kind: OrderKind;
 };
+
+/** A signed slot for posting one image straight to Cloudinary (from the API). */
+export type UploadTicket = {
+  uploadUrl: string; apiKey: string; timestamp: number; folder: string; allowedFormats: string; signature: string; maxBytes: number;
+};
+/** What Cloudinary answered for an upload; forwarded to the API, which checks its signature. */
+export type UploadedImage = { publicId: string; version: number; format: string; signature: string };

@@ -12,5 +12,9 @@ daze:
   admin:
     path: test-admin-path-0123456789
     totp-key: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+  cloudinary:
+    cloud-name: daze-test
+    api-key: test-key
+    api-secret: test-secret
   scheduling:
     enabled: false

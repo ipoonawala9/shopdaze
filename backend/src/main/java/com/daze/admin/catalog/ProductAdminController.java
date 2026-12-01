@@ -3,17 +3,26 @@ package com.daze.admin.catalog;
 import com.daze.admin.catalog.dto.AdminProductRow;
 import com.daze.admin.catalog.dto.AdminProductView;
 import com.daze.admin.catalog.dto.CatalogOptions;
+import com.daze.admin.catalog.dto.ImageAdd;
+import com.daze.admin.catalog.dto.ImageAltChange;
+import com.daze.admin.catalog.dto.ImageOrder;
+import com.daze.admin.catalog.dto.ImageView;
 import com.daze.admin.catalog.dto.ProductForm;
 import com.daze.admin.catalog.dto.StatusChange;
 import com.daze.admin.catalog.dto.StockChange;
 import com.daze.admin.catalog.dto.VariantView;
 import com.daze.common.PageResult;
+import com.daze.media.MediaService;
+import com.daze.media.UploadTicket;
 import com.daze.security.AuthenticatedUser;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -27,9 +36,13 @@ import org.springframework.web.bind.annotation.RestController;
 class ProductAdminController {
 
     private final ProductAdminService products;
+    private final ProductImageService images;
+    private final MediaService media;
 
-    ProductAdminController(ProductAdminService products) {
+    ProductAdminController(ProductAdminService products, ProductImageService images, MediaService media) {
         this.products = products;
+        this.images = images;
+        this.media = media;
     }
 
     @GetMapping("/products")
@@ -66,5 +79,31 @@ class ProductAdminController {
     @GetMapping("/catalog/options")
     CatalogOptions options() {
         return products.options();
+    }
+
+    @PostMapping("/uploads/product-image")
+    UploadTicket productImageTicket() {
+        return media.ticket(MediaService.PRODUCTS_FOLDER);
+    }
+
+    @PostMapping("/products/{id}/images")
+    List<ImageView> addImage(@AuthenticationPrincipal AuthenticatedUser me, @PathVariable UUID id, @RequestBody ImageAdd body) {
+        return images.add(me.id(), id, body.image(), body.alt());
+    }
+
+    @PatchMapping("/products/{id}/images/{imageId}")
+    List<ImageView> changeAlt(@AuthenticationPrincipal AuthenticatedUser me, @PathVariable UUID id, @PathVariable UUID imageId,
+            @RequestBody ImageAltChange body) {
+        return images.setAlt(me.id(), id, imageId, body.alt());
+    }
+
+    @PutMapping("/products/{id}/images/order")
+    List<ImageView> reorderImages(@AuthenticationPrincipal AuthenticatedUser me, @PathVariable UUID id, @RequestBody ImageOrder body) {
+        return images.reorder(me.id(), id, body.imageIds());
+    }
+
+    @DeleteMapping("/products/{id}/images/{imageId}")
+    List<ImageView> removeImage(@AuthenticationPrincipal AuthenticatedUser me, @PathVariable UUID id, @PathVariable UUID imageId) {
+        return images.remove(me.id(), id, imageId);
     }
 }

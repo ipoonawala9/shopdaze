@@ -7,3 +7,9 @@ daze:
     key-id: rzp_test_e2e
     key-secret: e2e_key_secret
     webhook-secret: e2e_webhook_secret
+  # Photo uploads in browser tests go to E2eCloudinaryController, not to Cloudinary.
+  cloudinary:
+    cloud-name: e2e
+    api-key: e2e-key
+    api-secret: e2e-secret
+    upload-url: /api/test/cloudinary/upload

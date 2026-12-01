@@ -265,7 +265,7 @@ public class ProductAdminService {
     // ---- helpers ----
 
     /** After the commit: the in-memory cache first, then the storefront. */
-    private void published() {
+    void published() {
         catalog.evictAll();
         revalidator.revalidate("catalog");
     }

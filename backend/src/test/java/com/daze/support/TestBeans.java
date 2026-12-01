@@ -136,4 +136,28 @@ public class TestBeans {
         @Override public String encode(CharSequence raw) { count(); return delegate.encode(raw); }
         @Override public boolean matches(CharSequence raw, String encoded) { count(); return delegate.matches(raw, encoded); }
     }
+
+    @Bean
+    @Primary
+    FakeCloudinaryClient fakeCloudinaryClient() {
+        return new FakeCloudinaryClient();
+    }
+
+    /** Remembers which images the server asked Cloudinary to delete; nothing leaves the process. */
+    public static final class FakeCloudinaryClient implements com.daze.media.CloudinaryClient {
+        private final java.util.List<String> destroyed = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override
+        public void destroy(String publicId) {
+            destroyed.add(publicId);
+        }
+
+        public java.util.List<String> destroyed() {
+            return java.util.List.copyOf(destroyed);
+        }
+
+        public void clear() {
+            destroyed.clear();
+        }
+    }
 }

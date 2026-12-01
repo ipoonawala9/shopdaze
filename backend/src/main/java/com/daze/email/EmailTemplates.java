@@ -104,7 +104,8 @@ public class EmailTemplates {
 
     public EmailMessage exchangeOps(String to, ExchangeEmailData d) {
         String text = "new exchange request for " + d.orderNumber() + ": " + d.productName() + " " + d.fromSize() + " → " + d.toSize()
-                + " (qty " + d.qty() + ")\ncustomer: " + d.customerEmail() + "\nreason: " + d.reason();
+                + " (qty " + d.qty() + ")\ncustomer: " + d.customerEmail() + "\nreason: " + d.reason()
+                + (d.photoUrls().isEmpty() ? "" : "\nphotos:\n" + String.join("\n", d.photoUrls()));
         return render(to, "exchange request " + d.orderNumber() + ": " + d.productName() + " " + d.fromSize() + " → " + d.toSize(),
                 "exchange-ops", exchangeVars(d), text);
     }
@@ -142,6 +143,7 @@ public class EmailTemplates {
         v.put("returnAddress", d.returnAddress());
         v.put("customerEmail", d.customerEmail());
         v.put("link", d.orderUrl());
+        v.put("photos", d.photoUrls());
         return v;
     }
 

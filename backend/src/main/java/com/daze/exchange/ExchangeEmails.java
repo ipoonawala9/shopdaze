@@ -5,6 +5,7 @@ import com.daze.email.EmailSender;
 import com.daze.email.EmailTemplates;
 import com.daze.email.ExchangeEmailData;
 import com.daze.settings.SettingsService;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -52,7 +53,8 @@ class ExchangeEmails {
     private ExchangeEmailData load(UUID requestId) {
         String returnAddress = settings.shipping().returnAddress();
         return jdbc.sql("""
-                        select o.contact_email, u.full_name, o.number, i.product_name, i.size, r.requested_size, r.qty, r.reason, r.admin_note
+                        select o.contact_email, u.full_name, o.number, i.product_name, i.size, r.requested_size, r.qty, r.reason, r.admin_note,
+                               array(select e ->> 'url' from jsonb_array_elements(r.photos) e) as photo_urls
                         from exchange_requests r join orders o on o.id = r.order_id join order_items i on i.id = r.order_item_id
                         join users u on u.id = r.user_id where r.id = :id""")
                 .param("id", requestId)
@@ -61,9 +63,11 @@ class ExchangeEmails {
                     String first = (full.contains(" ") ? full.substring(0, full.indexOf(' ')) : full).toLowerCase(Locale.ROOT);
                     String number = rs.getString("number");
                     String url = UriComponentsBuilder.fromUriString(props.frontendUrl()).path("/orders/{n}").buildAndExpand(number).toUriString();
+                    java.sql.Array photos = rs.getArray("photo_urls");
                     return new ExchangeEmailData(rs.getString("contact_email"), first, number, rs.getString("product_name"), rs.getString("size"),
                             rs.getString("requested_size"), rs.getInt("qty"), rs.getString("reason"), rs.getString("admin_note"),
-                            returnAddress == null || returnAddress.isBlank() ? null : returnAddress, url);
+                            returnAddress == null || returnAddress.isBlank() ? null : returnAddress, url,
+                            photos == null ? List.of() : List.of((String[]) photos.getArray()));
                 })
                 .single();
     }

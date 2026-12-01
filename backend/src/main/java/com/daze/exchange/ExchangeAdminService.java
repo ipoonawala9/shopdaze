@@ -8,6 +8,7 @@ import com.daze.order.OrderNumbers;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -144,6 +145,6 @@ public class ExchangeAdminService {
     }
 
     private static ExchangeView view(Req r, ExchangeStatus status, Instant at) {
-        return new ExchangeView(r.id(), r.number(), r.productName(), r.fromSize(), r.toSize(), r.qty(), status.name(), at);
+        return new ExchangeView(r.id(), r.number(), r.productName(), r.fromSize(), r.toSize(), r.qty(), status.name(), at, List.of());
     }
 }
