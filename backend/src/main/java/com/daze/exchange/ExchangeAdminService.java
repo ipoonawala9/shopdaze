@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -44,6 +45,11 @@ public class ExchangeAdminService {
     }
 
     public ExchangeView approve(UUID requestId, String note) {
+        return approve(requestId, note, v -> {});
+    }
+
+    /** {@code inTx} runs inside the transaction after the writes (the admin audit row goes there); emails go after commit. */
+    public ExchangeView approve(UUID requestId, String note, Consumer<ExchangeView> inTx) {
         String cleanNote = TextSanitizer.cleanOptional(note, "note", 300);
         Instant now = clock.instant();
         Req r = tx.execute(status -> {
@@ -71,6 +77,7 @@ public class ExchangeAdminService {
                             update exchange_requests set status = 'APPROVED', replacement_order_id = :rep, admin_note = :note,
                               decided_at = :now, updated_at = :now where id = :id""")
                     .param("rep", replacement).param("note", cleanNote).param("now", Timestamp.from(now)).param("id", requestId).update();
+            inTx.accept(view(req, ExchangeStatus.APPROVED, now));
             return req;
         });
         emails.approved(requestId);
@@ -78,6 +85,10 @@ public class ExchangeAdminService {
     }
 
     public ExchangeView reject(UUID requestId, String reason) {
+        return reject(requestId, reason, v -> {});
+    }
+
+    public ExchangeView reject(UUID requestId, String reason, Consumer<ExchangeView> inTx) {
         String clean = TextSanitizer.cleanRequired(reason, "reason", 300);
         if (clean.codePointCount(0, clean.length()) < 3) {
             throw new com.daze.common.BadRequestException("reason must be 3–300 characters");
@@ -87,6 +98,7 @@ public class ExchangeAdminService {
             Req req = lock(requestId, ExchangeStatus.REQUESTED);
             jdbc.sql("update exchange_requests set status = 'REJECTED', admin_note = :note, decided_at = :now, updated_at = :now where id = :id")
                     .param("note", clean).param("now", Timestamp.from(now)).param("id", requestId).update();
+            inTx.accept(view(req, ExchangeStatus.REJECTED, now));
             return req;
         });
         emails.rejected(requestId);
@@ -94,6 +106,10 @@ public class ExchangeAdminService {
     }
 
     public ExchangeView markReceived(UUID requestId) {
+        return markReceived(requestId, v -> {});
+    }
+
+    public ExchangeView markReceived(UUID requestId, Consumer<ExchangeView> inTx) {
         Instant now = clock.instant();
         Req r = tx.execute(status -> {
             Req req = lock(requestId, ExchangeStatus.APPROVED);
@@ -102,12 +118,17 @@ public class ExchangeAdminService {
                     .param("now", Timestamp.from(now)).param("rep", req.replacementId()).update();
             jdbc.sql("update exchange_requests set status = 'RECEIVED', received_at = :now, updated_at = :now where id = :id")
                     .param("now", Timestamp.from(now)).param("id", requestId).update();
+            inTx.accept(view(req, ExchangeStatus.RECEIVED, now));
             return req;
         });
         return view(r, ExchangeStatus.RECEIVED, now);
     }
 
     public ExchangeView cancelApproved(UUID requestId, String reason) {
+        return cancelApproved(requestId, reason, v -> {});
+    }
+
+    public ExchangeView cancelApproved(UUID requestId, String reason, Consumer<ExchangeView> inTx) {
         String clean = TextSanitizer.cleanOptional(reason, "reason", 300);
         Instant now = clock.instant();
         Req r = tx.execute(status -> {
@@ -117,6 +138,7 @@ public class ExchangeAdminService {
                     .param("now", Timestamp.from(now)).param("rep", req.replacementId()).update();
             jdbc.sql("update exchange_requests set status = 'CANCELLED', admin_note = coalesce(:note, admin_note), updated_at = :now where id = :id")
                     .param("note", clean).param("now", Timestamp.from(now)).param("id", requestId).update();
+            inTx.accept(view(req, ExchangeStatus.CANCELLED, now));
             return req;
         });
         return view(r, ExchangeStatus.CANCELLED, now);

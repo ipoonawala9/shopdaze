@@ -110,6 +110,14 @@ public class AdminOrderQuery {
                 .query(AdminOrderQuery::row).list();
     }
 
+    /** A customer's orders, newest first, without the unpaid and expired ones (the admin lists' default). */
+    public List<AdminOrderRow> forCustomer(UUID userId) {
+        return jdbc.sql(ROW + "\n" + """
+                         where o.user_id = :u and o.status not in ('PENDING_PAYMENT', 'EXPIRED')
+                         order by o.created_at desc, o.number desc limit 200""")
+                .param("u", userId).query(AdminOrderQuery::row).list();
+    }
+
     /** One order in full. Every view is audited (ORDER_VIEWED): it shows the customer's personal details. */
     public AdminOrderDetail view(UUID actor, String number) {
         AdminOrderDetail d = detail(number);
