@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
 
 /**
  * The console's small kit: the storefront's cream and ink, hairline ink/10 rules, squarer corners than the shop's pills,
@@ -22,14 +22,16 @@ export function AdminButton({ variant = "primary", className = "", ...props }: B
   return <button type="button" className={adminButton(variant, className)} {...props} />;
 }
 
-const control = "w-full rounded-lg border border-ink/15 bg-white px-3 py-2.5 text-sm outline-none transition-colors focus:border-ink aria-[invalid=true]:border-pink-deep";
+/** A text control without a width, for when the caller sets one (`w-full` would override it). */
+export const adminControlBase = "rounded-lg border border-ink/15 bg-white px-3 py-2.5 text-sm outline-none transition-colors focus:border-ink aria-[invalid=true]:border-pink-deep";
+export const adminControl = `w-full ${adminControlBase}`;
 
 export function AdminField({ label, id, error, hint, className = "", ...props }: { label: string; id: string; error?: string; hint?: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
     <div className={className}>
       <label htmlFor={id} className="mb-1.5 block text-sm lowercase text-ink/80">{label}</label>
-      <input id={id} aria-invalid={error ? true : undefined} aria-describedby={describedBy} className={control} {...props} />
+      <input id={id} aria-invalid={error ? true : undefined} aria-describedby={describedBy} className={adminControl} {...props} />
       {error ? <p id={`${id}-error`} className="mt-1.5 text-xs text-pink-deep">{error}</p>
         : hint ? <p id={`${id}-hint`} className="mt-1.5 text-xs text-muted">{hint}</p> : null}
     </div>
@@ -57,4 +59,34 @@ export function PageTitle({ children, meta, actions }: { children: ReactNode; me
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
   );
+}
+
+export function AdminTextarea({ label, id, error, hint, className = "", ...props }: { label: string; id: string; error?: string; hint?: ReactNode } & TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
+  return (
+    <div className={className}>
+      <label htmlFor={id} className="mb-1.5 block text-sm lowercase text-ink/80">{label}</label>
+      <textarea id={id} aria-invalid={error ? true : undefined} aria-describedby={describedBy} className={`${adminControl} min-h-24 leading-relaxed`} {...props} />
+      {error ? <p id={`${id}-error`} className="mt-1.5 text-xs text-pink-deep">{error}</p>
+        : hint ? <p id={`${id}-hint`} className="mt-1.5 text-xs text-muted">{hint}</p> : null}
+    </div>
+  );
+}
+
+/** A titled white card: one area of a screen (an order's payment, a product's stock). */
+export function Panel({ title, aside, children, className = "", id }: { title: string; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
+  return (
+    <section aria-labelledby={id ? `${id}-title` : undefined} className={`rounded-xl border border-ink/10 bg-white/70 p-4 sm:p-5 ${className}`}>
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id={id ? `${id}-title` : undefined} className="text-xs font-semibold uppercase tracking-[0.16em] text-ink/60">{title}</h2>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Quiet inline confirmation that something saved. */
+export function Saved({ children = "saved" }: { children?: ReactNode }) {
+  return <span role="status" className="text-xs lowercase text-[#355a30]">{children}</span>;
 }
