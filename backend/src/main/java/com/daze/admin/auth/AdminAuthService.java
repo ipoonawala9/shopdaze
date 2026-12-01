@@ -5,6 +5,7 @@ import com.daze.admin.auth.dto.AdminMe;
 import com.daze.admin.auth.dto.LoginStep;
 import com.daze.audit.AuditService;
 import com.daze.common.ApiException;
+import com.daze.common.BadRequestException;
 import com.daze.common.TooManyRequestsException;
 import com.daze.common.UnauthorizedException;
 import com.daze.security.AuthenticatedUser;
@@ -46,6 +47,8 @@ public class AdminAuthService {
     private static final String INVALID = "invalid email or password";
     private static final String WRONG_CODE = "that code didn't work";
     private static final String SIGN_IN_AGAIN = "please sign in again";
+    private static final String STEP_UP_WRONG = "that didn't match — try again";
+    private static final String STEP_UP_ONE_OF = "enter your password or a code from your authenticator app";
     private static final Pattern SIX_DIGITS = Pattern.compile("^[0-9]{6}$");
 
     private final JdbcClient jdbc;
@@ -166,6 +169,31 @@ public class AdminAuthService {
         return me(id);
     }
 
+    /**
+     * Step-up on a verified session: the password or a 6-digit authenticator code (exactly one). A code follows the
+     * sign-in replay rule. The fifth wrong answer on a session ends it and counts as one failed sign-in.
+     */
+    public void stepUp(String password, String code, HttpServletRequest request) {
+        AuthenticatedUser me = AdminSession.verifiedUser(request);
+        if (me == null) {
+            throw new UnauthorizedException(SIGN_IN_AGAIN);
+        }
+        boolean hasPassword = password != null && !password.isEmpty();
+        boolean hasCode = code != null && !code.isBlank();
+        if (hasPassword == hasCode) {
+            throw new BadRequestException(STEP_UP_ONE_OF);
+        }
+        boolean ok = hasPassword ? checkPassword(me.id(), password, false) : claimTotp(me.id(), code);
+        if (!ok) {
+            if (AdminSession.recordStepUpFailure(request) >= MAX_CODE_FAILURES) {
+                AdminSession.end(request);
+                recordFailure(me.id());
+            }
+            throw new UnauthorizedException(STEP_UP_WRONG);
+        }
+        AdminSession.markSteppedUp(request.getSession(false), clock.instant());
+    }
+
     public void logout(HttpServletRequest request) {
         AdminSession.end(request);
     }
@@ -179,6 +207,41 @@ public class AdminAuthService {
                 .query((rs, i) -> new AdminMe(rs.getObject("id", UUID.class), rs.getString("email"), rs.getString("full_name"),
                         rs.getInt("left_codes")))
                 .single();
+    }
+
+    /** 503 unless the console is configured (valid path and key). */
+    void requireConfigured() {
+        if (!props.configured()) {
+            throw new AdminSignInUnavailableException();
+        }
+    }
+
+    /**
+     * Checks a password for an admin who can sign in, with exactly one hash whatever the account's state. With
+     * {@code countFailure}, a wrong password on such an admin counts towards the lockout, as at login.
+     */
+    boolean checkPassword(UUID id, String password, boolean countFailure) {
+        AdminRow user = find("id", id).orElse(null);
+        boolean realHash = user != null && user.passwordHash() != null && user.passwordHash().startsWith("$");
+        boolean matches = encoder.matches(password, realHash ? user.passwordHash() : dummyHash()) && realHash;
+        if (user == null || !user.canSignIn(clock.instant())) {
+            return false;
+        }
+        if (!matches && countFailure) {
+            recordFailure(id);
+        }
+        return matches;
+    }
+
+    /** A 6-digit authenticator code for an enrolled admin who can sign in, under the sign-in replay rule. */
+    boolean claimTotp(UUID id, String rawCode) {
+        Instant now = clock.instant();
+        AdminRow user = find("id", id).orElse(null);
+        if (user == null || !user.canSignIn(now) || !user.enrolled()) {
+            return false;
+        }
+        String code = rawCode.strip().replace(" ", "");
+        return SIX_DIGITS.matcher(code).matches() && claimTotpStep(user, code, now);
     }
 
     /** The code must match a step newer than the last one used, and claiming that step must win any race. */
@@ -207,7 +270,7 @@ public class AdminAuthService {
      * One failed sign-in. The fifth in a row locks the account for 15 min × 2^lock_level (at most 24 h) and raises the
      * level; a full sign-in resets it. One statement, so parallel guesses can't each read the same count.
      */
-    private void recordFailure(UUID id) {
+    void recordFailure(UUID id) {
         Optional<Instant> lockedUntil = tx.execute(status -> jdbc.sql("""
                         update users set
                           locked_until = case when failed_login_count + 1 >= :max

@@ -45,6 +45,22 @@ public class EmailTemplates {
                         + " verification and change your password straight away, or email hey.shopdaze@gmail.com.");
     }
 
+    /** An invitation to become a dazé admin; {@code link} opens the console's invite page. */
+    public EmailMessage adminInvite(String to, String link) {
+        return render(to, "you're invited to the dazé admin", "admin-invite", Map.of("link", link),
+                "hi,\n\nyou've been invited to help run dazé. set your password and 2-step verification here:\n" + link
+                        + "\n\nthis link works once and expires in 72 hours. if you weren't expecting this, ignore this email.");
+    }
+
+    /** After another admin reset their 2-step verification; {@code link} opens the console's setup page. */
+    public EmailMessage adminEnrol(String to, String name, String link) {
+        return render(to, "set up 2-step verification for your dazé admin account", "admin-enrol",
+                Map.of("name", name, "link", link),
+                "hi " + name + ",\n\nanother admin reset the 2-step verification on your dazé admin account. set it up again"
+                        + " here (you'll need your current password):\n" + link
+                        + "\n\nthis link works once and expires in 72 hours. if you didn't expect this, email hey.shopdaze@gmail.com.");
+    }
+
     public EmailMessage orderConfirmed(OrderEmailData d) {
         String text = "hi " + d.firstName() + ",\n\nyour order " + d.orderNumber() + " is confirmed. total: " + Money.format(d.total())
                 + "\nwe'll pack it with \u201c" + d.packagingName() + "\u201d on it and ship within 7–15 business days.\n\n"

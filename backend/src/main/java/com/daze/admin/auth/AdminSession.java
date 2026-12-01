@@ -28,6 +28,7 @@ public final class AdminSession {
     public static final String VERIFY_FAILURES = "daze.admin.verifyFailures";
     public static final String AUTH_AT = "daze.admin.authAt";
     public static final String STEP_UP_AT = "daze.admin.stepUpAt";
+    public static final String STEP_UP_FAILURES = "daze.admin.stepUpFailures";
     public static final String ENROL = "daze.admin.enrol";
 
     public static final String PENDING_AUTHORITY = "ADMIN_PENDING_MFA";
@@ -96,6 +97,38 @@ public final class AdminSession {
         return session != null && session.getAttribute(AUTH_AT) instanceof Long millis ? Instant.ofEpochMilli(millis) : null;
     }
 
+    /** The signed-in admin on a verified session (both the authentication and its sign-in time), or null. */
+    public static AuthenticatedUser verifiedUser(HttpServletRequest request) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (!isVerified(auth) || !(auth.getPrincipal() instanceof AuthenticatedUser user)
+                || authAt(request.getSession(false)) == null) {
+            return null;
+        }
+        return user;
+    }
+
+    /** A step-up succeeded at {@code now}: sensitive actions are open for a few minutes and the failure count resets. */
+    public static void markSteppedUp(HttpSession session, Instant now) {
+        session.setAttribute(STEP_UP_AT, now.toEpochMilli());
+        session.removeAttribute(STEP_UP_FAILURES);
+    }
+
+    /** When the last step-up succeeded, or null. */
+    public static Instant stepUpAt(HttpSession session) {
+        return session != null && session.getAttribute(STEP_UP_AT) instanceof Long millis ? Instant.ofEpochMilli(millis) : null;
+    }
+
+    /** Counts a wrong step-up on this session and returns the new total. */
+    public static int recordStepUpFailure(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session == null) {
+            return Integer.MAX_VALUE;
+        }
+        int failures = session.getAttribute(STEP_UP_FAILURES) instanceof Integer n ? n + 1 : 1;
+        session.setAttribute(STEP_UP_FAILURES, failures);
+        return failures;
+    }
+
     public static boolean isVerified(Authentication auth) {
         return auth != null && hasAuthority(auth, MFA_VERIFIED) && hasAuthority(auth, ROLE_ADMIN);
     }
@@ -131,7 +164,7 @@ public final class AdminSession {
     }
 
     private static void clearAdminAttributes(HttpSession session) {
-        for (String name : List.of(PENDING_USER, VERIFY_FAILURES, AUTH_AT, STEP_UP_AT, ENROL)) {
+        for (String name : List.of(PENDING_USER, VERIFY_FAILURES, AUTH_AT, STEP_UP_AT, STEP_UP_FAILURES, ENROL)) {
             session.removeAttribute(name);
         }
     }

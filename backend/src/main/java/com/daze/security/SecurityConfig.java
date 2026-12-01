@@ -30,6 +30,8 @@ public class SecurityConfig {
     /** Per-IP limits on sensitive routes. Tasks add their routes here. */
     @Bean
     List<RateLimitRule> rateLimitRules() {
+        // one bucket for looking up and using emailed admin links
+        RateLimitPolicy adminToken = new RateLimitPolicy("admin-token", 10, Duration.ofMinutes(15));
         return List.of(
                 new RateLimitRule(HttpMethod.POST, "/api/auth/login", new RateLimitPolicy("login", 10, Duration.ofMinutes(15))),
                 new RateLimitRule(HttpMethod.POST, "/api/auth/signup", new RateLimitPolicy("signup", 5, Duration.ofHours(1))),
@@ -40,7 +42,10 @@ public class SecurityConfig {
                 new RateLimitRule(HttpMethod.POST, "/api/webhooks/delhivery/*", new RateLimitPolicy("delhivery-webhook", 120, Duration.ofMinutes(1))),
                 new RateLimitRule(HttpMethod.POST, "/api/track", new RateLimitPolicy("track", 10, Duration.ofMinutes(15))),
                 new RateLimitRule(HttpMethod.POST, "/api/admin/auth/login", new RateLimitPolicy("admin-login", 5, Duration.ofMinutes(15))),
-                new RateLimitRule(HttpMethod.POST, "/api/admin/auth/verify", new RateLimitPolicy("admin-verify", 10, Duration.ofMinutes(15))));
+                new RateLimitRule(HttpMethod.POST, "/api/admin/auth/verify", new RateLimitPolicy("admin-verify", 10, Duration.ofMinutes(15))),
+                new RateLimitRule(HttpMethod.GET, "/api/admin/auth/tokens/*", adminToken),
+                new RateLimitRule(HttpMethod.POST, "/api/admin/auth/enrol/*", adminToken),
+                new RateLimitRule(HttpMethod.POST, "/api/admin/auth/step-up", new RateLimitPolicy("admin-step-up", 10, Duration.ofMinutes(15))));
     }
 
     /** Every admin route needs both: the admin role and a finished second factor. */
