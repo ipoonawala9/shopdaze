@@ -110,7 +110,7 @@ backend/src/main/java/com/daze/
    order/{OrderQueryService, OrderEmails}, settings/{BusinessSettings, SettingsService}, content/ContentController
 backend/src/main/resources/db/migration/
    V16__admin_security.sql, V17__audit_log.sql, V18__product_admin.sql, V19__exchange_photos.sql,
-   V20__admin_orders.sql, V21__home_content.sql
+   V24__admin_orders.sql, V25__home_content.sql
 backend/src/main/resources/templates/email/
    admin-invite.html, admin-enrol.html, admin-security-alert.html, order-partial-refund.html
 frontend/src/
@@ -518,11 +518,11 @@ docs/admin-setup.md
 ### Task 7: Orders, refunds and shipments in the admin
 
 **Files:**
-- Create: `db/migration/V20__admin_orders.sql`, `admin/orders/AdminOrderQuery.java`, `admin/orders/AdminOrdersController.java`, `admin/orders/RefundService.java`, `admin/orders/ShipmentAdminController.java`, `admin/orders/dto/*`, `payment/RazorpayRejectedException.java`, `templates/email/order-partial-refund.html`
+- Create: `db/migration/V24__admin_orders.sql`, `admin/orders/AdminOrderQuery.java`, `admin/orders/AdminOrdersController.java`, `admin/orders/RefundService.java`, `admin/orders/ShipmentAdminController.java`, `admin/orders/dto/*`, `payment/RazorpayRejectedException.java`, `templates/email/order-partial-refund.html`
 - Modify: `payment/PaymentService.java` (auto-refund queries scoped to `kind = 'AUTO'`), `payment/HttpRazorpayClient.java` (4xx on refund → `RazorpayRejectedException`), `payment/E2eRazorpayClient.java` (refund ids `rfnd_E2E…`), `shipment/ShipmentService.java` (`markCancelled`, `recentPickups`), `order/OrderQueryService.java` (label rule), `order/OrderEmails.java`, `email/EmailTemplates.java`
 - Test: `admin/orders/AdminOrdersApiTest.java`, `admin/orders/RefundServiceTest.java`, `admin/orders/ShipmentAdminApiTest.java`; extend `order/OrderApiTest.java`, `payment/*` (unchanged expectations)
 
-**Schema (V20):**
+**Schema (V24):**
 - `order_notes(id uuid pk default gen_random_uuid(), order_id uuid not null references orders(id), author_id uuid not null references users(id), body text not null, created_at timestamptz not null default now())`, indexed on `(order_id, created_at)`
 - Refunds:
   - `alter table refunds add column kind text not null default 'AUTO' check (kind in ('AUTO','MANUAL')), add column created_by uuid references users(id)`
@@ -637,12 +637,12 @@ docs/admin-setup.md
 ### Task 9: Content, home page, categories and settings — and the storefront reads them
 
 **Files:**
-- Create: `db/migration/V21__home_content.sql`, `admin/content/ContentAdminService.java`, `admin/content/ContentAdminController.java`, `site/HomeSettings.java`, `site/SiteController.java`, `site/dto/SiteChrome.java`, `admin/content/dto/*`
+- Create: `db/migration/V25__home_content.sql`, `admin/content/ContentAdminService.java`, `admin/content/ContentAdminController.java`, `site/HomeSettings.java`, `site/SiteController.java`, `site/dto/SiteChrome.java`, `admin/content/dto/*`
 - Modify: `settings/BusinessSettings.java` (+ `registrationLine`), `settings/SettingsService.java` (`home()`, writes), `content/ContentController.java` (evict on admin edit), `receipt` and `checkout` callers of `BusinessSettings` if the constructor changes
 - Modify (frontend): `components/layout/AnnouncementBar.tsx`, `components/home/Hero.tsx`, `components/layout/Footer.tsx`, `lib/types.ts` (+ `SiteChrome`), `lib/site.ts` (drop `legalName`)
 - Test: `admin/content/ContentAdminApiTest.java`, `admin/content/HomeSettingsApiTest.java`, `admin/content/SettingsAdminApiTest.java`; frontend `Hero.test.tsx`, `AnnouncementBar.test.tsx`, `Footer.test.tsx`, `Markdown.test.tsx`
 
-**Schema (V21):**
+**Schema (V25):**
 - Insert `site_settings('home', …)` seeded with today's storefront, so nothing changes visually:
   - `announcement`: `{"enabled": true, "text": "25% off collection 1 · every order packed with your name on it"}`
   - one hero slide: `imageUrl "/lifestyle/hero-1.webp"`, the current alt text, `eyebrow "collection 1 · what's on the menu?"`, `headline "summer, but make it"`, `headlineAccent "dazé"`, `primaryCta {label "shop now", href "/shop"}`, `secondaryCta {label "see the menu", href "/collections/whats-on-the-menu"}`
@@ -996,7 +996,7 @@ Replaces Task 9's `HeroSlide` and `Hero` storefront rules; everything else in Ta
   - **1–6 slides**
   - URL rules as in Task 9, extended to the account's `/video/upload/` path
 - Site uploads (`POST uploads/site-image`) take `kind` like Task 15, folder `daze/site`.
-- **Seed (V21):** one IMAGE slide, `/lifestyle/hero-1.webp`, its current alt, no eyebrow or headline, `primaryCta {label "shop now", href "/shop"}`. This drops "summer, but make it dazé" as asked.
+- **Seed (V25):** one IMAGE slide, `/lifestyle/hero-1.webp`, its current alt, no eyebrow or headline, `primaryCta {label "shop now", href "/shop"}`. This drops "summer, but make it dazé" as asked.
 - **Storefront `Hero`: a full-screen carousel.**
   - The slide fills the viewport (`100svh`).
   - With 2+ slides it advances every **7.5 s**, with left and right arrow buttons ("previous slide" / "next slide"), dot buttons ("show slide n") and swipe on touch.
