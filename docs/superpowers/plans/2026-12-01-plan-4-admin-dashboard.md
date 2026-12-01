@@ -907,8 +907,123 @@ docs/admin-setup.md
 
 ---
 
+## Amendments (1 Dec 2026, after Task 6)
+
+The developer added requirements mid-build. Tasks 1–6 are built. **Execution order from here: Task 14, Task 15, then Tasks 7–13**, with Tasks 9 and 11 as amended below. Storefront layout changes (new menu, collections page, home page, product-card and full-screen galleries, signup form) are a separate plan after this one; OTP sign-in waits on the client's answer from GoKwik; Blue Dart replaces Delhivery in its own plan once the client's API keys arrive.
+
+Decisions made with the developer:
+- **A collection discount is a real price cut:** an admin-set percentage off MRP for every product in the collection while it's on.
+- **Products can have videos as well as photos,** chosen several at a time in one upload.
+- **Hero banners are full-screen slides** (photo or video), several of them, each shown 7–8 seconds with left/right arrows, all editable from the admin.
+
+### Task 14: Collection flags and collection discounts
+
+**Files:**
+- Create: `db/migration/V22__collection_flags.sql`, `catalog/PriceRules.java` (or the SQL view below plus a thin reader)
+- Modify: `admin/catalog/CollectionAdminService.java`, `admin/catalog/dto/CollectionForm.java`, `admin/catalog/dto/AdminCollectionView.java`, `catalog/CatalogRepository.java`, `catalog/ProductSearchRepository.java`, `catalog/dto/CollectionDto.java`, `cart/CartService.java`, `checkout/CheckoutService.java`, `shipping/ShippingCheckController.java`, `admin/catalog/ProductAdminService.java` (list shows the effective price)
+- Test: `admin/catalog/CollectionAdminApiTest.java` (extend), `catalog/CollectionDiscountTest.java`, extend `checkout/CheckoutApiTest.java`
+
+**Schema (V22):**
+- `alter table collections add column is_new boolean not null default false, add column discount_percent int check (discount_percent between 1 and 90), add column state text not null default 'LIVE' check (state in ('LIVE','COMING_SOON','HIDDEN')), add column teaser text`
+- `create view product_prices as` one row per product: `product_id`, `mrp_paise`, `sale_price_paise`, `discount_percent` (the largest `discount_percent` among the product's `LIVE` collections, null if none) and `price_paise` = `least(sale_price_paise, floor(mrp_paise * (100 - discount_percent) / 10000) * 100)` when a discount applies, else `sale_price_paise` (whole rupees, rounded down).
+
+**Interfaces:**
+- **Every price a shopper sees or pays comes from `product_prices.price_paise`:** catalogue cards, product detail, search and suggestions, the bag, checkout quote and place-order, and the delivery check's subtotal. Replace each direct read of `products.sale_price_paise` for pricing with the view. `mrp_paise` stays the struck-through price. The admin product form still edits the product's own `salePricePaise`; the admin list shows both.
+- A discount can only lower a price, never raise it. Overlapping discounts: the largest wins. A discount on a `COMING_SOON` or `HIDDEN` collection doesn't apply.
+- A price that changes between quote and payment is caught by Plan 2's existing checkout re-pricing (`CheckoutChangedException`). Add a test for it, not new code.
+- `CollectionForm` gains `boolean isNew`, `Integer discountPercent` (null = off, 1–90), `String state` (`LIVE` | `COMING_SOON` | `HIDDEN`, default `LIVE`), `String teaser` (≤ 120 characters, e.g. "dropping 20 december"). `AdminCollectionView` returns them.
+- Public catalogue:
+  - `CollectionDto` gains `isNew`, `discountPercent`, `state`, `teaser`
+  - the collections list returns `LIVE` and `COMING_SOON` in sort order, never `HIDDEN`
+  - a `COMING_SOON` collection's page returns the collection with an empty product list
+  - a `HIDDEN` one is 404
+- Every write is audited (`COLLECTION_SAVED`); after commit, `CatalogService.evictAll()` and revalidate `catalog`.
+
+- [ ] **Step 1: Write failing tests.**
+  - `CollectionDiscountTest`:
+    - `discountAppliesEverywhere`: a 30% discount on a LIVE collection changes the price on the product card, the product detail, the bag, the checkout quote and the paid order line, all to `floor(mrp × 0.7 to whole rupees)`.
+    - `largestDiscountWins`
+    - `discountNeverRaisesPrice`: sale price below the discounted price stays.
+    - `comingSoonOrHiddenDiscountIgnored`
+    - `turningDiscountOffRestoresPrice`
+  - `CollectionAdminApiTest`: `flagsRoundTrip`, `discountOutOfRangeIs400`, `hiddenNotListedPublicly`, `comingSoonListedWithNoProducts`, `audited`.
+  - `CheckoutApiTest`: `discountChangedBeforePayIs409` (start checkout, change the discount, place → 409 with the new total).
+- [ ] **Step 2:** Run `mvn -q test -Dtest='CollectionDiscountTest,CollectionAdminApiTest,CheckoutApiTest'`. Expected: FAIL.
+- [ ] **Step 3: Implement** per the Interfaces.
+- [ ] **Step 4:** Run the same command, then the full `mvn -q test` (Plan 1–3 price expectations unchanged while no discount is set). Expected: PASS.
+- [ ] **Step 5: Commit** `feat(catalog): collection flags and collection-wide discounts`.
+
+---
+
+### Task 15: Product videos and multi-file uploads
+
+**Files:**
+- Create: `db/migration/V23__product_media.sql`
+- Modify: `media/MediaService.java`, `media/UploadTicket.java`, `media/ImageUrls.java` (allow the account's `/video/upload/` path too), `media/E2eCloudinaryController.java`, `admin/catalog/ProductImageService.java`, `admin/catalog/ProductAdminController.java`, `admin/catalog/dto/ImageView.java`, `catalog/CatalogRepository.java` and `catalog/dto/ProductDetail.java` / `ProductCard.java`
+- Test: extend `admin/catalog/ProductImageApiTest.java`, `media/CloudinarySignerTest.java` if the signer changes, `catalog/CatalogApiTest` (or the existing product-detail test)
+
+**Schema (V23):** `alter table product_images add column kind text not null default 'IMAGE' check (kind in ('IMAGE','VIDEO')), add column poster_url text`
+
+**Interfaces:**
+- `POST /api/admin/uploads/product-media {kind: "IMAGE"|"VIDEO"}` → `UploadTicket`:
+  - IMAGE: as today (folder `daze/products`, `jpg,jpeg,png,webp,heic`, 10 MB).
+  - VIDEO: upload URL `…/video/upload`, `allowed_formats=mp4,mov,webm`, `maxBytes` 104 857 600 (100 MB, Cloudinary's free-plan cap), same folder.
+  - `UploadTicket` gains `kind`. The old `/uploads/product-image` route stays as an alias for IMAGE.
+- `POST /api/admin/products/{id}/images {image: UploadedImage, alt, kind?}`: `kind` defaults to IMAGE.
+  - A VIDEO is verified the same way. Its URL is `https://res.cloudinary.com/{cloud}/video/upload/q_auto/v{version}/{publicId}.mp4` and its `poster_url` is `…/video/upload/so_0,f_jpg,q_auto/v{version}/{publicId}.jpg`.
+  - Caps: 12 media per product, at most 3 of them videos (409 `"a product can have up to 3 videos"`).
+- Publishing still needs at least one IMAGE. Deleting the last IMAGE of an ACTIVE product is refused even if videos remain.
+- `ImageView` and the storefront's product media gain `kind` and `posterUrl`. Product cards use the first IMAGE as the thumbnail. Product detail returns every item in sort order.
+- The e2e Cloudinary stub accepts VIDEO tickets and answers format `mp4`.
+- Multi-select needs no new endpoint: the console uploads each file with its own ticket and `POST` (Task 11, amended).
+
+- [ ] **Step 1: Write failing tests** in `ProductImageApiTest`: `videoTicketHasVideoUrlAndLimits`, `addVideoStoresPosterAndKind`, `fourthVideoIs409`, `publishNeedsAnImageNotJustVideo`, `lastImageCantGoEvenWithVideos`, `productDetailListsMediaWithKind`.
+- [ ] **Step 2:** Run `mvn -q test -Dtest='ProductImageApiTest'`. Expected: FAIL.
+- [ ] **Step 3: Implement** per the Interfaces.
+- [ ] **Step 4:** Run the same command, then the full `mvn -q test`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(media): product videos alongside photos`.
+
+---
+
+### Task 9 — amended (hero banners)
+
+Replaces Task 9's `HeroSlide` and `Hero` storefront rules; everything else in Task 9 stands.
+
+- `HeroSlide(String mediaKind, String mediaUrl, String mobileMediaUrl, String posterUrl, String alt, String eyebrow, String headline, String headlineAccent, Cta primaryCta, Cta secondaryCta)`:
+  - `mediaKind` is `IMAGE` | `VIDEO`; `mediaUrl` is required; `mobileMediaUrl` is optional (a portrait crop for phones)
+  - `posterUrl` is required for VIDEO
+  - `eyebrow`, `headline`, `headlineAccent` and both CTAs are optional, so a slide can be a photo with one button, like the reference site
+  - **1–6 slides**
+  - URL rules as in Task 9, extended to the account's `/video/upload/` path
+- Site uploads (`POST uploads/site-image`) take `kind` like Task 15, folder `daze/site`.
+- **Seed (V21):** one IMAGE slide, `/lifestyle/hero-1.webp`, its current alt, no eyebrow or headline, `primaryCta {label "shop now", href "/shop"}`. This drops "summer, but make it dazé" as asked.
+- **Storefront `Hero`: a full-screen carousel.**
+  - The slide fills the viewport (`100svh`).
+  - With 2+ slides it advances every **7.5 s**, with left and right arrow buttons ("previous slide" / "next slide"), dot buttons ("show slide n") and swipe on touch.
+  - It pauses while hovered or focused, and never auto-advances under `prefers-reduced-motion`.
+  - Videos are `muted playsInline loop autoPlay` with the poster shown first. `mobileMediaUrl` is used below 640 px when set.
+  - Text and buttons render only when set.
+  - The transparent header over the hero belongs to the storefront plan; this task leaves the header as it is.
+- Tests replace Task 9's Hero tests: `singleSlideIsStaticAndFullScreen`, `advancesEvery7500ms` (fake timers), `arrowsAndDotsSwitchSlides`, `reducedMotionDoesNotAdvance`, `videoSlideIsMutedInlineWithPoster`, `noHeadlineRendersNoHeading`. `HomeSettingsApiTest` adds `sevenSlidesIs400`, `videoNeedsPoster`.
+
+### Task 11 — amended (media and collections screens)
+
+- `ImageManager` becomes **`MediaManager`**:
+  - "add photos or videos" opens one file picker with `multiple` (`accept="image/*,video/mp4,video/quicktime,video/webm"`)
+  - each file gets its own ticket (IMAGE or VIDEO by MIME type) and uploads straight to Cloudinary, at most 3 at a time
+  - each file has its own progress bar and its own error, so one failed file doesn't stop the rest
+  - alt text is pre-filled `"{product name} — photo {n}"` / `"— video {n}"` and editable before saving
+  - size limits come from the ticket and are checked in the browser first
+  - videos show their poster with a play mark
+  - reorder (drag + move buttons) and remove work the same for both kinds
+- Collections screen: the create/edit dialog adds "mark as new", "discount %" (blank = none) with the live effect shown ("prices in this collection show 25% off MRP"), state (live / coming soon / hidden) and teaser; the list shows those as chips.
+- Tests: `MediaManager.test.tsx`: `uploadsSeveralFilesInParallelWithProgress`, `oneFailureDoesNotStopOthers`, `videoUsesVideoTicket`, `oversizeRefusedBeforeUpload`; `CollectionDialog.test.tsx`: `discountShowsEffectLine`, `discountOutOfRangeShowsError`.
+- Every edit form posts `expectedUpdatedAt` back **exactly as the server sent it** (the ISO string, never re-serialised through `Date`), or saves 409 every time.
+
 ## Not in this plan
 
+- Storefront layout refresh (menu with categories dropdown, collections page, home page, product-card and full-screen galleries, signup country code and pincode autofill): the next plan.
+- OTP sign-in (waiting on GoKwik) and the Blue Dart switch (waiting on API keys): their own plans.
 - Conversion funnel card and manual "complete the look" pairings: Plan 5.
 - GST tax invoices (the toggle stays locked off): after GST registration.
 - Coupons, gift cards, reviews and wishlists: spec non-goals for v1.
