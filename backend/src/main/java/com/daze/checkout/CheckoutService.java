@@ -233,8 +233,9 @@ public class CheckoutService {
     private UUID insertOrder(User user, PlaceOrderRequest req, AddressDto a, String packagingName, long shippingFee, Instant now,
             String fingerprint) {
         long subtotal = jdbc.sql("""
-                        select coalesce(sum(p.sale_price_paise * ci.qty), 0) from carts c join cart_items ci on ci.cart_id = c.id
-                        join product_variants v on v.id = ci.variant_id join products p on p.id = v.product_id where c.user_id = :user""")
+                        select coalesce(sum(pp.price_paise * ci.qty), 0) from carts c join cart_items ci on ci.cart_id = c.id
+                        join product_variants v on v.id = ci.variant_id join products p on p.id = v.product_id
+                        join product_prices pp on pp.product_id = p.id where c.user_id = :user""")
                 .param("user", user.getId()).query(Long.class).single();
         UUID orderId = jdbc.sql("""
                         insert into orders (number, user_id, status, subtotal_paise, shipping_paise, total_paise, shipping_method,
@@ -256,9 +257,10 @@ public class CheckoutService {
                           unit_price_paise, mrp_paise, qty, hsn_code, line_total_paise)
                         select :order, p.id, v.id, p.name, p.slug, v.size,
                           (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1),
-                          p.sale_price_paise, p.mrp_paise, ci.qty, p.hsn_code, p.sale_price_paise * ci.qty
+                          pp.price_paise, p.mrp_paise, ci.qty, p.hsn_code, pp.price_paise * ci.qty
                         from carts c join cart_items ci on ci.cart_id = c.id join product_variants v on v.id = ci.variant_id
-                        join products p on p.id = v.product_id where c.user_id = :user order by ci.position""")
+                        join products p on p.id = v.product_id join product_prices pp on pp.product_id = p.id
+                        where c.user_id = :user order by ci.position""")
                 .param("order", orderId).param("user", user.getId()).update();
         Map<UUID, Integer> qty = new HashMap<>();
         jdbc.sql("select variant_id, qty from order_items where order_id = :order").param("order", orderId)

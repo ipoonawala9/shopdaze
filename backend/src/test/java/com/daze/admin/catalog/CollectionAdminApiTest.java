@@ -60,6 +60,7 @@ class CollectionAdminApiTest extends AdminTestSupport {
         f.put("description", "a little drop");
         f.put("bannerUrl", null);
         f.put("sortOrder", 5);
+        f.put("isNew", false); // required, like sortOrder (Jackson 3 refuses a missing primitive)
         return f;
     }
 
@@ -105,6 +106,136 @@ class CollectionAdminApiTest extends AdminTestSupport {
         taken.put("slug", "whats-on-the-menu");
         admin.post(COLLECTIONS, taken).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("another collection already uses this link"));
+    }
+
+    private Map<String, Object> flagged(String name, boolean isNew, Integer discount, String state, String teaser) {
+        Map<String, Object> f = form(name);
+        f.put("isNew", isNew);
+        f.put("discountPercent", discount);
+        f.put("state", state);
+        f.put("teaser", teaser);
+        return f;
+    }
+
+    @Test
+    void flagsRoundTrip() throws Exception {
+        String suffix = unique();
+        JsonNode c = create(flagged("Winter Drop " + suffix, true, 20, "COMING_SOON", "dropping 20 december"));
+        String id = c.get("id").asString();
+        assertThat(c.get("isNew").asBoolean()).isTrue();
+        assertThat(c.get("discountPercent").asInt()).isEqualTo(20);
+        assertThat(c.get("state").asString()).isEqualTo("COMING_SOON");
+        assertThat(c.get("teaser").asString()).isEqualTo("dropping 20 december");
+        admin.get(COLLECTIONS).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].isNew").value(true))
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].discountPercent").value(20))
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].state").value("COMING_SOON"))
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].teaser").value("dropping 20 december"));
+        String slug = c.get("slug").asString();
+        client().get("/api/collections/" + slug).andExpect(status().isOk())
+                .andExpect(jsonPath("$.isNew").value(true))
+                .andExpect(jsonPath("$.discountPercent").value(20))
+                .andExpect(jsonPath("$.state").value("COMING_SOON"))
+                .andExpect(jsonPath("$.teaser").value("dropping 20 december"));
+
+        Map<String, Object> f = flagged("Winter Drop " + suffix, false, null, "LIVE", "  ");
+        f.put("slug", slug);
+        admin.put(COLLECTIONS + "/" + id, f).andExpect(status().isOk())
+                .andExpect(jsonPath("$.isNew").value(false))
+                .andExpect(jsonPath("$.discountPercent").doesNotExist())
+                .andExpect(jsonPath("$.state").value("LIVE"))
+                .andExpect(jsonPath("$.teaser").doesNotExist());
+
+        // no state given: LIVE
+        JsonNode plain = create(form("Plain " + unique()));
+        assertThat(plain.get("state").asString()).isEqualTo("LIVE");
+        assertThat(plain.get("isNew").asBoolean()).isFalse();
+    }
+
+    @Test
+    void discountOutOfRangeIs400() throws Exception {
+        for (int bad : new int[] {0, -5, 91, 100}) {
+            admin.post(COLLECTIONS, flagged("Bad Discount " + unique(), false, bad, "LIVE", null))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.discountPercent").exists());
+        }
+        admin.post(COLLECTIONS, flagged("Bad State " + unique(), false, null, "SOLD_OUT", null))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.state").exists());
+        admin.post(COLLECTIONS, flagged("Long Teaser " + unique(), false, null, "LIVE", "a".repeat(121)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.teaser").exists());
+        create(flagged("Edges " + unique(), false, 1, "LIVE", "a".repeat(120)));
+        create(flagged("Edges " + unique(), false, 90, "LIVE", null));
+    }
+
+    private void putCherryTopIn(String collectionId) {
+        jdbc.sql("insert into product_collections (product_id, collection_id) select p.id, :c from products p where p.slug = 'cherry-berry-top'")
+                .param("c", UUID.fromString(collectionId)).update();
+        catalog.evictAll();
+    }
+
+    @Test
+    void hiddenNotListedPublicly() throws Exception {
+        JsonNode c = create(flagged("Secret " + unique(), false, null, "HIDDEN", null));
+        String slug = c.get("slug").asString();
+        putCherryTopIn(c.get("id").asString());
+        client().get("/api/collections").andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.slug == '" + slug + "')]").doesNotExist())
+                .andExpect(jsonPath("$[?(@.state == 'HIDDEN')]").doesNotExist());
+        client().get("/api/collections/" + slug).andExpect(status().isNotFound());
+        client().get("/api/products?collection=" + slug).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.items").isEmpty());
+        admin.get(COLLECTIONS).andExpect(jsonPath("$[?(@.slug == '" + slug + "')]").exists());
+        // the product itself is still on sale
+        client().get("/api/products/cherry-berry-top").andExpect(status().isOk());
+    }
+
+    @Test
+    void comingSoonListedWithNoProducts() throws Exception {
+        Map<String, Object> f = flagged("Soon " + unique(), true, null, "COMING_SOON", "dropping 20 december");
+        f.put("sortOrder", 0);
+        JsonNode c = create(f);
+        String slug = c.get("slug").asString();
+        putCherryTopIn(c.get("id").asString());
+        String list = client().get("/api/collections").andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<String> slugs = new ArrayList<>();
+        json.readTree(list).forEach(n -> slugs.add(n.get("slug").asString()));
+        assertThat(slugs).contains(slug, "whats-on-the-menu");
+        assertThat(slugs.indexOf(slug)).isLessThan(slugs.indexOf("whats-on-the-menu")); // sort order 0 before 1
+        client().get("/api/collections/" + slug).andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("COMING_SOON"))
+                .andExpect(jsonPath("$.teaser").value("dropping 20 december"));
+        client().get("/api/products?collection=" + slug).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(0)).andExpect(jsonPath("$.items").isEmpty());
+
+        // going live shows its products
+        Map<String, Object> live = flagged(c.get("name").asString(), true, null, "LIVE", null);
+        live.put("slug", slug);
+        admin.put(COLLECTIONS + "/" + c.get("id").asString(), live).andExpect(status().isOk());
+        client().get("/api/products?collection=" + slug).andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].slug").value("cherry-berry-top"));
+    }
+
+    @Test
+    void audited() throws Exception {
+        JsonNode c = create(flagged("Audited " + unique(), false, null, "LIVE", null));
+        String id = c.get("id").asString();
+        Map<String, Object> f = flagged(c.get("name").asString(), true, 25, "COMING_SOON", "soon");
+        f.put("slug", c.get("slug").asString());
+        revalidator.clear();
+        admin.put(COLLECTIONS + "/" + id, f).andExpect(status().isOk());
+        assertThat(revalidator.tags()).contains("catalog");
+        var row = jdbc.sql("""
+                        select before::text as b, after::text as a from audit_log
+                        where action = :a and admin_user_id = :u and entity_id = :e order by id desc limit 1""")
+                .param("a", AuditService.Actions.COLLECTION_SAVED).param("u", actor).param("e", id).query().singleRow();
+        JsonNode before = json.readTree((String) row.get("b"));
+        JsonNode after = json.readTree((String) row.get("a"));
+        assertThat(before.get("isNew").asBoolean()).isFalse();
+        assertThat(before.path("discountPercent").isNumber()).isFalse();
+        assertThat(before.get("state").asString()).isEqualTo("LIVE");
+        assertThat(after.get("isNew").asBoolean()).isTrue();
+        assertThat(after.get("discountPercent").asInt()).isEqualTo(25);
+        assertThat(after.get("state").asString()).isEqualTo("COMING_SOON");
+        assertThat(after.get("teaser").asString()).isEqualTo("soon");
     }
 
     @Test

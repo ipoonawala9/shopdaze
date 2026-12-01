@@ -97,14 +97,16 @@ public class ProductAdminService {
         long total = count.query(Long.class).single();
 
         var rows = jdbc.sql("""
-                select p.id, p.slug, p.name, p.status, p.sale_price_paise, p.mrp_paise, p.updated_at,
+                select p.id, p.slug, p.name, p.status, p.sale_price_paise, pp.price_paise, p.mrp_paise, p.updated_at,
                        coalesce((select sum(v.stock) from product_variants v where v.product_id = p.id), 0) as stock_total,
                        (select i.url from product_images i where i.product_id = p.id order by i.sort_order, i.id limit 1) as image_url
-                from products p""" + where + " order by p.updated_at desc, p.id limit :limit offset :offset");
+                from products p join product_prices pp on pp.product_id = p.id""" + where
+                + " order by p.updated_at desc, p.id limit :limit offset :offset");
         params.forEach(rows::param);
         List<AdminProductRow> items = rows.param("limit", PAGE_SIZE).param("offset", (long) pageNo * PAGE_SIZE)
                 .query((rs, i) -> new AdminProductRow(rs.getObject("id", UUID.class), rs.getString("slug"), rs.getString("name"),
-                        rs.getString("status"), rs.getLong("sale_price_paise"), rs.getLong("mrp_paise"), rs.getInt("stock_total"),
+                        rs.getString("status"), rs.getLong("sale_price_paise"), rs.getLong("price_paise"), rs.getLong("mrp_paise"),
+                        rs.getInt("stock_total"),
                         rs.getString("image_url"), rs.getTimestamp("updated_at").toInstant()))
                 .list();
         return new PageResult<>(items, pageNo, PAGE_SIZE, total);

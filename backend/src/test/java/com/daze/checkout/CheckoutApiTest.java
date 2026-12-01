@@ -193,6 +193,38 @@ class CheckoutApiTest extends ApiTestSupport {
     }
 
     @Test
+    void discountChangedBeforePayIs409() throws Exception {
+        // Cherry Berry Top: MRP ₹1,199, own price ₹899; 30% off MRP is ₹839 (rounded down to whole rupees).
+        TestClient c = verifiedWithBag("cherry-berry-top", "S", 1);
+        UUID key = UUID.randomUUID();
+        String first = c.post("/api/account/checkout", placeBody(key, "STANDARD")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.amount").value(89900 + 9900)).andReturn().getResponse().getContentAsString();
+        String oldNumber = json.readTree(first).get("orderNumber").asString();
+
+        UUID collection = jdbc.sql("insert into collections (slug, name, discount_percent) values (:s, 'Flash Sale', 30) returning id")
+                .param("s", "flash-" + UUID.randomUUID().toString().substring(0, 8)).query(UUID.class).single();
+        try {
+            jdbc.sql("insert into product_collections (product_id, collection_id) select id, :c from products where slug = 'cherry-berry-top'")
+                    .param("c", collection).update();
+
+            // paying the attempt that was priced before the discount: refused, the old hold released
+            c.post("/api/account/checkout", placeBody(key, "STANDARD"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("CHECKOUT_CHANGED"));
+            assertThat(jdbc.sql("select status from orders where number = ?").param(oldNumber).query(String.class).single()).isEqualTo("CANCELLED");
+
+            // the shopper sees the new total and pays it
+            c.post("/api/account/checkout/quote", Map.of("pincode", "400050", "shippingMethod", "STANDARD")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.total").value(83900 + 9900));
+            c.post("/api/account/checkout", placeBody(UUID.randomUUID(), "STANDARD")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.amount").value(83900 + 9900));
+        } finally {
+            jdbc.sql("delete from collections where id = :id").param("id", collection).update();
+            caches.getCacheNames().forEach(n -> caches.getCache(n).clear());
+        }
+    }
+
+    @Test
     void bagChangedAfterClosingPaymentGetsANewOrder() throws Exception {
         TestClient c = verifiedWithBag("avocado-set", "XS", 1);
         UUID key = UUID.randomUUID();

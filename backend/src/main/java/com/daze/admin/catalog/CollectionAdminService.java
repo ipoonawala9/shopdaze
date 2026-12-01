@@ -44,7 +44,10 @@ public class CollectionAdminService {
         this.cloudName = cloudinary.cloudName();
     }
 
-    private record Clean(String name, String slug, String description, String bannerUrl, int sortOrder) {}
+    static final java.util.Set<String> STATES = java.util.Set.of("LIVE", "COMING_SOON", "HIDDEN");
+
+    private record Clean(String name, String slug, String description, String bannerUrl, int sortOrder, boolean isNew,
+            Integer discountPercent, String state, String teaser) {}
 
     public List<AdminCollectionView> list() {
         return jdbc.sql(SELECT + " order by c.sort_order, c.slug").query(MAPPER).list();
@@ -59,10 +62,14 @@ public class CollectionAdminService {
                     throw new ConflictException(SLUG_TAKEN);
                 }
                 UUID id = jdbc.sql("""
-                                insert into collections (slug, name, description, banner_url, sort_order)
-                                values (:slug, :name, :description, :banner, :sort) returning id""")
+                                insert into collections (slug, name, description, banner_url, sort_order, is_new,
+                                  discount_percent, state, teaser)
+                                values (:slug, :name, :description, :banner, :sort, :isNew, :discount, :state, :teaser)
+                                returning id""")
                         .param("slug", c.slug()).param("name", c.name()).param("description", c.description())
-                        .param("banner", c.bannerUrl()).param("sort", c.sortOrder()).query(UUID.class).single();
+                        .param("banner", c.bannerUrl()).param("sort", c.sortOrder()).param("isNew", c.isNew())
+                        .param("discount", c.discountPercent(), java.sql.Types.INTEGER).param("state", c.state())
+                        .param("teaser", c.teaser()).query(UUID.class).single();
                 AdminCollectionView created = load(id);
                 audit.record(actor, AuditService.Actions.COLLECTION_SAVED, "collection", id.toString(), null, snapshot(created));
                 return created;
@@ -84,9 +91,14 @@ public class CollectionAdminService {
                 if (slugTaken(slug, id)) {
                     throw new ConflictException(SLUG_TAKEN);
                 }
-                jdbc.sql("update collections set slug = :slug, name = :name, description = :description, banner_url = :banner, sort_order = :sort where id = :id")
+                jdbc.sql("""
+                                update collections set slug = :slug, name = :name, description = :description, banner_url = :banner,
+                                  sort_order = :sort, is_new = :isNew, discount_percent = :discount, state = :state, teaser = :teaser
+                                where id = :id""")
                         .param("slug", slug).param("name", c.name()).param("description", c.description())
-                        .param("banner", c.bannerUrl()).param("sort", c.sortOrder()).param("id", id).update();
+                        .param("banner", c.bannerUrl()).param("sort", c.sortOrder()).param("isNew", c.isNew())
+                        .param("discount", c.discountPercent(), java.sql.Types.INTEGER).param("state", c.state())
+                        .param("teaser", c.teaser()).param("id", id).update();
                 AdminCollectionView after = load(id);
                 audit.record(actor, AuditService.Actions.COLLECTION_SAVED, "collection", id.toString(), snapshot(before), snapshot(after));
                 return after;
@@ -116,13 +128,14 @@ public class CollectionAdminService {
     }
 
     private static final String SELECT = """
-            select c.id, c.slug, c.name, c.description, c.banner_url, c.sort_order,
+            select c.id, c.slug, c.name, c.description, c.banner_url, c.sort_order, c.is_new, c.discount_percent, c.state, c.teaser,
                    (select count(*) from product_collections pc where pc.collection_id = c.id) as product_count
             from collections c""";
 
     private static final org.springframework.jdbc.core.RowMapper<AdminCollectionView> MAPPER = (rs, i) -> new AdminCollectionView(
             rs.getObject("id", UUID.class), rs.getString("slug"), rs.getString("name"), rs.getString("description"),
-            rs.getString("banner_url"), rs.getInt("sort_order"), rs.getLong("product_count"));
+            rs.getString("banner_url"), rs.getInt("sort_order"), rs.getLong("product_count"), rs.getBoolean("is_new"),
+            rs.getObject("discount_percent", Integer.class), rs.getString("state"), rs.getString("teaser"));
 
     private AdminCollectionView load(UUID id) {
         return jdbc.sql(SELECT + " where c.id = :id").param("id", id).query(MAPPER).optional()
@@ -148,6 +161,10 @@ public class CollectionAdminService {
         m.put("description", v.description());
         m.put("bannerUrl", v.bannerUrl());
         m.put("sortOrder", v.sortOrder());
+        m.put("isNew", v.isNew());
+        m.put("discountPercent", v.discountPercent());
+        m.put("state", v.state());
+        m.put("teaser", v.teaser());
         return m;
     }
 
@@ -176,7 +193,16 @@ public class CollectionAdminService {
         if (f.sortOrder() < 0 || f.sortOrder() > 999) {
             errors.add("sortOrder", "the order is 0 to 999");
         }
+        if (f.discountPercent() != null && (f.discountPercent() < 1 || f.discountPercent() > 90)) {
+            errors.add("discountPercent", "the discount is 1% to 90%, or blank for none");
+        }
+        String state = f.state() == null || f.state().isBlank() ? "LIVE" : f.state().strip();
+        if (!STATES.contains(state)) {
+            errors.add("state", "the state is live, coming soon or hidden");
+        }
+        String teaser = Fields.line(errors, "teaser", f.teaser(), 0, 120);
         errors.throwIfAny();
-        return new Clean(name, slug, description.isEmpty() ? null : description, banner, f.sortOrder());
+        return new Clean(name, slug, description.isEmpty() ? null : description, banner, f.sortOrder(), f.isNew(),
+                f.discountPercent(), state, teaser.isEmpty() ? null : teaser);
     }
 }

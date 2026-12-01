@@ -47,12 +47,13 @@ public class CartService {
 
     public CartView get(UUID userId) {
         List<CartLineView> lines = jdbc.sql("""
-                        select p.slug, p.name, v.size, p.sale_price_paise, p.mrp_paise, p.status, ci.qty,
+                        select p.slug, p.name, v.size, pp.price_paise, p.mrp_paise, p.status, ci.qty,
                                (select i.url from product_images i where i.product_id = p.id order by i.sort_order limit 1) as image,
                                """ + Availability.forShopper("v") + """
                          as available
                         from carts c join cart_items ci on ci.cart_id = c.id
                         join product_variants v on v.id = ci.variant_id join products p on p.id = v.product_id
+                        join product_prices pp on pp.product_id = p.id
                         where c.user_id = :user order by ci.position""")
                 .param("user", userId).param("now", Timestamp.from(clock.instant()))
                 .query((rs, i) -> {
@@ -62,7 +63,7 @@ public class CartService {
                             : available == 0 ? "SOLD_OUT"
                             : qty > available ? "ONLY_N_LEFT" : null;
                     return new CartLineView(rs.getString("slug"), rs.getString("name"), rs.getString("size"), rs.getString("image"),
-                            rs.getLong("sale_price_paise"), rs.getLong("mrp_paise"), qty, available, problem);
+                            rs.getLong("price_paise"), rs.getLong("mrp_paise"), qty, available, problem);
                 })
                 .list();
         long subtotal = lines.stream().mapToLong(l -> l.unitPrice() * l.qty()).sum();

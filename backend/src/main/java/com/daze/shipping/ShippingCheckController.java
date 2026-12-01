@@ -1,5 +1,6 @@
 package com.daze.shipping;
 
+import com.daze.catalog.PriceRules;
 import com.daze.common.NotFoundException;
 import com.daze.shipping.dto.DeliveryCheck;
 import java.util.List;
@@ -26,9 +27,10 @@ class ShippingCheckController {
         Pincodes.require(pincode);
         Item item = new Item(0, 400);
         if (slug != null && !slug.isBlank()) {
-            item = jdbc.sql("select sale_price_paise, weight_grams from products where slug = :slug and status = 'ACTIVE'")
+            item = jdbc.sql("select " + PriceRules.PRICE + " as price_paise, p.weight_grams from products p" + PriceRules.JOIN
+                            + "where p.slug = :slug and p.status = 'ACTIVE'")
                     .param("slug", slug)
-                    .query((rs, i) -> new Item(rs.getLong("sale_price_paise"), rs.getInt("weight_grams")))
+                    .query((rs, i) -> new Item(rs.getLong("price_paise"), rs.getInt("weight_grams")))
                     .optional().orElseThrow(NotFoundException::new);
         }
         try {

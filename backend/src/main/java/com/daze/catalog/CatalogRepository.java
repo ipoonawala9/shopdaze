@@ -35,9 +35,14 @@ public class CatalogRepository {
                 .list();
     }
 
+    /** LIVE and COMING_SOON collections in sort order; HIDDEN ones are never shown. */
     public List<CollectionDto> collections() {
-        return jdbc.sql("select slug, name, description, banner_url from collections order by sort_order, slug")
-                .query((rs, i) -> new CollectionDto(rs.getString("slug"), rs.getString("name"), rs.getString("description"), rs.getString("banner_url")))
+        return jdbc.sql("""
+                        select slug, name, description, banner_url, is_new, discount_percent, state, teaser
+                        from collections where state in ('LIVE', 'COMING_SOON') order by sort_order, slug""")
+                .query((rs, i) -> new CollectionDto(rs.getString("slug"), rs.getString("name"), rs.getString("description"),
+                        rs.getString("banner_url"), rs.getBoolean("is_new"), rs.getObject("discount_percent", Integer.class),
+                        rs.getString("state"), rs.getString("teaser")))
                 .list();
     }
 
@@ -45,15 +50,15 @@ public class CatalogRepository {
         record Row(UUID id, String slug, String name, String nickname, String colourLabel, long mrp, long sale,
                 String description, String fabricCare, String sizeFit, String categorySlug, String categoryName) {}
 
-        Optional<Row> row = jdbc.sql("""
-                        select p.id, p.slug, p.name, p.nickname, p.colour_label, p.mrp_paise, p.sale_price_paise,
-                               p.description, p.fabric_care, p.size_fit, c.slug as category_slug, c.name as category_name
-                        from products p join categories c on c.id = p.category_id
-                        where p.slug = :slug and p.status = 'ACTIVE'""")
+        Optional<Row> row = jdbc.sql("select p.id, p.slug, p.name, p.nickname, p.colour_label, p.mrp_paise, "
+                        + PriceRules.PRICE + " as price_paise, p.description, p.fabric_care, p.size_fit,"
+                        + " c.slug as category_slug, c.name as category_name"
+                        + " from products p join categories c on c.id = p.category_id" + PriceRules.JOIN
+                        + "where p.slug = :slug and p.status = 'ACTIVE'")
                 .param("slug", slug)
                 .query((rs, i) -> new Row(rs.getObject("id", UUID.class), rs.getString("slug"), rs.getString("name"),
                         rs.getString("nickname"), rs.getString("colour_label"), rs.getLong("mrp_paise"),
-                        rs.getLong("sale_price_paise"), rs.getString("description"), rs.getString("fabric_care"),
+                        rs.getLong("price_paise"), rs.getString("description"), rs.getString("fabric_care"),
                         rs.getString("size_fit"), rs.getString("category_slug"), rs.getString("category_name")))
                 .optional();
 
