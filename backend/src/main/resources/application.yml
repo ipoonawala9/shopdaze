@@ -61,3 +61,5 @@ daze:
     totp-key: ${ADMIN_TOTP_KEY:}
     ip-allowlist: ${ADMIN_IP_ALLOWLIST:}
     bootstrap-email: ${ADMIN_BOOTSTRAP_EMAIL:}
+  cloudinary:
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}

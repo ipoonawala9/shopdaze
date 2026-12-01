@@ -83,6 +83,30 @@ public class TestBeans {
 
     @Bean
     @Primary
+    RecordingRevalidator recordingRevalidator() {
+        return new RecordingRevalidator();
+    }
+
+    /** Remembers the storefront cache tags the API asked to revalidate; nothing leaves the process. */
+    public static final class RecordingRevalidator implements com.daze.storefront.StorefrontRevalidator {
+        private final java.util.List<String> tags = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override
+        public void revalidate(String tag) {
+            tags.add(tag);
+        }
+
+        public java.util.List<String> tags() {
+            return java.util.List.copyOf(tags);
+        }
+
+        public void clear() {
+            tags.clear();
+        }
+    }
+
+    @Bean
+    @Primary
     CountingPasswordEncoder countingPasswordEncoder() {
         return new CountingPasswordEncoder(Argon2PasswordEncoder.defaultsForSpringSecurity_v5_8());
     }
