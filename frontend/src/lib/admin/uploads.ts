@@ -32,11 +32,15 @@ export function formatBytes(bytes: number): string {
 
 export class UploadFailed extends Error {}
 
+/** The upload was stopped on purpose (the page was left); not something to show. */
+export class UploadAborted extends Error {}
+
 /**
  * Posts one file to Cloudinary, reporting progress (0–1). XMLHttpRequest rather than fetch, because only it reports
- * upload progress. No cookies (`withCredentials` false), no CSRF or other extra header: a plain form post.
+ * upload progress. No cookies (`withCredentials` false), no CSRF or other extra header: a plain form post. Aborting
+ * `signal` cancels the request and rejects with `UploadAborted`.
  */
-export function uploadToCloudinary(file: File, ticket: UploadTicket, onProgress?: (fraction: number) => void): Promise<UploadedImage> {
+export function uploadToCloudinary(file: File, ticket: UploadTicket, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<UploadedImage> {
   const form = new FormData();
   form.append("file", file);
   form.append("api_key", ticket.apiKey);
@@ -46,14 +50,29 @@ export function uploadToCloudinary(file: File, ticket: UploadTicket, onProgress?
   form.append("signature", ticket.signature);
 
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new UploadAborted("stopped"));
+      return;
+    }
     const xhr = new XMLHttpRequest();
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const done = () => signal?.removeEventListener("abort", onAbort);
     xhr.open("POST", ticket.uploadUrl);
     xhr.withCredentials = false;
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && e.total > 0) onProgress?.(e.loaded / e.total);
     };
-    xhr.onerror = () => reject(new UploadFailed("the connection dropped"));
+    xhr.onabort = () => {
+      done();
+      reject(new UploadAborted("stopped"));
+    };
+    xhr.onerror = () => {
+      done();
+      reject(new UploadFailed("the connection dropped"));
+    };
     xhr.onload = () => {
+      done();
       let data: Record<string, unknown> | null = null;
       try {
         data = JSON.parse(xhr.responseText);
@@ -74,14 +93,15 @@ export function uploadToCloudinary(file: File, ticket: UploadTicket, onProgress?
 
 /**
  * Runs tasks at most `limit` at a time, across every batch added. A task that throws doesn't stop the others, so each
- * task handles its own errors.
+ * task handles its own errors. After `cancel()` nothing waiting starts and nothing new is accepted.
  */
 export function createTaskQueue(limit: number) {
   const waiting: (() => Promise<void>)[] = [];
   let running = 0;
+  let cancelled = false;
 
   function pump() {
-    while (running < limit && waiting.length > 0) {
+    while (!cancelled && running < limit && waiting.length > 0) {
       const task = waiting.shift()!;
       running += 1;
       task()
@@ -95,8 +115,13 @@ export function createTaskQueue(limit: number) {
 
   return {
     add(task: () => Promise<void>) {
+      if (cancelled) return;
       waiting.push(task);
       pump();
+    },
+    cancel() {
+      cancelled = true;
+      waiting.length = 0;
     },
   };
 }

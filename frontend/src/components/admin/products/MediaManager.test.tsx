@@ -18,6 +18,8 @@ class FakeXhr {
   upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  aborted = false;
   status = 0;
   responseText = "";
   withCredentials = false;
@@ -29,6 +31,10 @@ class FakeXhr {
   send(body: FormData) {
     this.body = body;
     FakeXhr.all.push(this);
+  }
+  abort() {
+    this.aborted = true;
+    this.onabort?.();
   }
   setRequestHeader() {
     throw new Error("uploads to Cloudinary send no extra headers");
@@ -152,6 +158,28 @@ describe("MediaManager", () => {
     expect(within(refused).getByText(/over the 1 KB limit/)).toBeInTheDocument();
     await waitFor(() => expect(FakeXhr.all).toHaveLength(1));
     expect((FakeXhr.all[0].body?.get("file") as File).name).toBe("small.jpg");
+  });
+
+  it("leavingStopsUploadsAndFreesPreviews", async () => {
+    const user = userEvent.setup();
+    let n = 0;
+    const revoke = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => `blob:preview-${++n}`, revokeObjectURL: revoke }));
+    const fetchMock = routeFetch(ticketRoutes());
+    const { unmount } = setup();
+
+    await user.upload(screen.getByLabelText("add photos or videos"), ["a", "b", "c", "d"].map((x) => jpg(`${x}.jpg`)));
+    await waitFor(() => expect(FakeXhr.all).toHaveLength(3));
+    FakeXhr.all[0].progress(30, 100);
+
+    unmount();
+
+    // The three in flight are cancelled, the waiting one never starts, and every preview is freed.
+    expect(FakeXhr.all.map((x) => x.aborted)).toEqual([true, true, true]);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(FakeXhr.all).toHaveLength(3);
+    expect(sent(fetchMock, "POST", "/api/admin/uploads/product-media")).toHaveLength(3);
+    expect(revoke.mock.calls.map(([u]) => u).sort()).toEqual(["blob:preview-1", "blob:preview-2", "blob:preview-3", "blob:preview-4"]);
   });
 
   it("altRequiredBeforeAdd", async () => {

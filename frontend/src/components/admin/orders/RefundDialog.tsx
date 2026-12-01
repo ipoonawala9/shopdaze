@@ -24,6 +24,8 @@ export function RefundDialog({ number, refundablePaise, canRestock, onClose, onR
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
+  // After a network error we can't know whether the refund was made, so this dialog never sends again.
+  const [locked, setLocked] = useState(false);
 
   const paise = rupeesToPaise(amount);
   const amountOk = paise !== null && paise >= 100 && paise <= refundablePaise;
@@ -38,7 +40,7 @@ export function RefundDialog({ number, refundablePaise, canRestock, onClose, onR
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!amountOk || !reasonOk || busy) return;
+    if (!amountOk || !reasonOk || busy || locked) return;
     setBusy(true);
     setError(null);
     try {
@@ -52,8 +54,13 @@ export function RefundDialog({ number, refundablePaise, canRestock, onClose, onR
         // Recorded as PENDING: the order now shows it with "settle".
         setPending(err.detail);
         onRefunded();
+      } else if (err instanceof ApiError) {
+        setError(err.detail);
       } else {
-        setError(err instanceof ApiError ? err.detail : "couldn't reach the shop's server — check the order before trying again");
+        // No answer: the refund may or may not exist. Reload the order to show what the server has, and don't resend.
+        setLocked(true);
+        setError("couldn't reach the shop's server, so this refund may or may not have gone through — the order has been reloaded; check its refunds before trying again");
+        onRefunded();
       }
       setBusy(false);
     }
@@ -90,7 +97,7 @@ export function RefundDialog({ number, refundablePaise, canRestock, onClose, onR
         <FormAlert message={error} />
         <div className="flex justify-end gap-2">
           <AdminButton variant="secondary" onClick={onClose} disabled={busy}>cancel</AdminButton>
-          <button type="submit" disabled={!amountOk || !reasonOk || busy} className={adminButton("primary")}>
+          <button type="submit" disabled={!amountOk || !reasonOk || busy || locked} className={adminButton("primary")}>
             {busy ? "refunding…" : `refund ${amountOk && paise !== null ? formatMoney(paise) : ""}`.trim()}
           </button>
         </div>

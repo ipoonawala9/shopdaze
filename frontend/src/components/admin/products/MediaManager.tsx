@@ -1,12 +1,12 @@
 "use client";
 
-import { type ChangeEvent, type DragEvent, useRef, useState } from "react";
+import { type ChangeEvent, type DragEvent, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { useAdminFetch } from "@/lib/admin/api";
 import type { ImageView, MediaKind } from "@/lib/admin/types";
 import {
-  MEDIA_ACCEPT, PARALLEL_UPLOADS, type UploadTicket, type UploadedImage, UploadFailed, createTaskQueue, formatBytes, mediaKindOf,
-  uploadToCloudinary,
+  MEDIA_ACCEPT, PARALLEL_UPLOADS, type UploadTicket, type UploadedImage, UploadAborted, UploadFailed, createTaskQueue, formatBytes,
+  mediaKindOf, uploadToCloudinary,
 } from "@/lib/admin/uploads";
 import { ConfirmDialog } from "../AdminDialog";
 import { AdminButton, adminButton, adminControl } from "../AdminUi";
@@ -49,13 +49,37 @@ export function MediaManager({ productId, productName, initialMedia }: { product
   const [overId, setOverId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ImageView | null>(null);
   const queue = useRef<ReturnType<typeof createTaskQueue> | null>(null);
+  const stop = useRef<AbortController | null>(null);
+  const previews = useRef(new Set<string>());
   const nextKey = useRef(0);
   const base = `/api/admin/products/${productId}/images`;
 
-  const update = (key: number, patch: Partial<Pending>) => setPending((list) => list.map((p) => (p.key === key ? { ...p, ...patch } : p)));
+  // Leaving the page (or a remount after "reload") stops uploads in flight, starts no waiting ones, and frees previews.
+  // Made here rather than at render so a remount (Strict Mode's included) gets a fresh controller and queue.
+  useEffect(() => {
+    const controller = new AbortController();
+    const tasks = createTaskQueue(PARALLEL_UPLOADS);
+    const urls = previews.current;
+    stop.current = controller;
+    queue.current = tasks;
+    return () => {
+      controller.abort();
+      tasks.cancel();
+      urls.forEach((u) => URL.revokeObjectURL?.(u));
+      urls.clear();
+    };
+  }, []);
+
+  const update = (key: number, patch: Partial<Pending>) => {
+    if (stop.current?.signal.aborted) return;
+    setPending((list) => list.map((p) => (p.key === key ? { ...p, ...patch } : p)));
+  };
   const drop = (key: number) => setPending((list) => {
     const gone = list.find((p) => p.key === key);
-    if (gone?.preview) URL.revokeObjectURL?.(gone.preview);
+    if (gone?.preview) {
+      URL.revokeObjectURL?.(gone.preview);
+      previews.current.delete(gone.preview);
+    }
     return list.filter((p) => p.key !== key);
   });
 
@@ -63,8 +87,9 @@ export function MediaManager({ productId, productName, initialMedia }: { product
     const input = e.currentTarget;
     const files = Array.from(input.files ?? []);
     input.value = "";
-    if (files.length === 0) return;
-    queue.current ??= createTaskQueue(PARALLEL_UPLOADS);
+    const tasks = queue.current;
+    const signal = stop.current?.signal;
+    if (files.length === 0 || !tasks || !signal || signal.aborted) return;
     const counts: Record<MediaKind, number> = {
       IMAGE: media.filter((m) => m.kind !== "VIDEO").length + pending.filter((p) => p.kind === "IMAGE").length,
       VIDEO: media.filter((m) => m.kind === "VIDEO").length + pending.filter((p) => p.kind === "VIDEO").length,
@@ -78,27 +103,32 @@ export function MediaManager({ productId, productName, initialMedia }: { product
         preview: kind === "IMAGE" ? objectUrl(file) : null,
       };
     });
+    added.forEach((p) => p.preview && previews.current.add(p.preview));
     setPending((list) => [...list, ...added]);
-    added.forEach((p, i) => queue.current!.add(() => upload(p, files[i])));
+    added.forEach((p, i) => tasks.add(() => upload(p, files[i], signal)));
   }
 
-  async function upload(p: Pending, file: File) {
+  async function upload(p: Pending, file: File, signal: AbortSignal) {
+    if (signal.aborted) return;
     update(p.key, { status: "uploading" });
     let ticket: UploadTicket;
     try {
-      ticket = await adminFetch<UploadTicket>("/api/admin/uploads/product-media", { json: { kind: p.kind } });
+      ticket = await adminFetch<UploadTicket>("/api/admin/uploads/product-media", { json: { kind: p.kind }, signal });
     } catch (err) {
+      if (signal.aborted) return;
       update(p.key, { status: "failed", error: err instanceof ApiError ? err.detail : `couldn't start uploading ${p.name}` });
       return;
     }
+    if (signal.aborted) return;
     if (file.size > ticket.maxBytes) {
       update(p.key, { status: "failed", error: `${p.name} is over the ${formatBytes(ticket.maxBytes)} limit for ${p.kind === "VIDEO" ? "videos" : "photos"}` });
       return;
     }
     try {
-      const uploaded = await uploadToCloudinary(file, ticket, (fraction) => update(p.key, { progress: fraction }));
+      const uploaded = await uploadToCloudinary(file, ticket, (fraction) => update(p.key, { progress: fraction }), signal);
       update(p.key, { status: "ready", uploaded, progress: 1 });
     } catch (err) {
+      if (err instanceof UploadAborted || signal.aborted) return;
       update(p.key, { status: "failed", error: `couldn't upload ${p.name} — ${err instanceof UploadFailed ? err.message : "try again"}` });
     }
   }

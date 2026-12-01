@@ -64,6 +64,26 @@ describe("RefundDialog", () => {
     expect(screen.getByRole("checkbox", { name: /put items back in stock/ })).toBeDisabled();
   });
 
+  it("networkErrorReloadsAndStaysLocked", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+    const onRefunded = vi.fn();
+    renderAdmin(<RefundDialog number="DZ-1042" refundablePaise={50000} canRestock onClose={vi.fn()} onRefunded={onRefunded} />);
+    await user.type(screen.getByLabelText("reason"), "late");
+    const submit = screen.getByRole("button", { name: "refund ₹500" });
+    await user.click(submit);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/may or may not have gone through/);
+    // The order reloads to show whatever the server recorded, and this dialog never sends a second refund.
+    expect(onRefunded).toHaveBeenCalledTimes(1);
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText("reason"), " again");
+    expect(submit).toBeDisabled();
+    await user.click(submit);
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("/refunds"))).toHaveLength(1);
+  });
+
   it("pendingShowsSettle", async () => {
     const user = userEvent.setup();
     const fetchMock = routeFetch({
