@@ -24,4 +24,11 @@ class AdminPropertiesTest {
         assertThatThrownBy(() -> new AdminProperties("", Base64.getEncoder().encodeToString(new byte[16]), "", ""))
                 .hasMessageContaining("ADMIN_TOTP_KEY");
     }
+
+    @Test
+    void toStringRedactsTheKey() {
+        String text = new AdminProperties("test-admin-path-0123456789", KEY, "10.0.0.0/8", "").toString();
+        assertThat(text).doesNotContain(KEY).contains("[redacted]").contains("test-admin-path-0123456789");
+        assertThat(new AdminProperties("", "", "", "").toString()).contains("[blank]");
+    }
 }

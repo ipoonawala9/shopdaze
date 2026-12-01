@@ -7,6 +7,7 @@ import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.OptionalLong;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -36,7 +37,7 @@ public final class Totp {
             byte[] h = mac.doFinal(ByteBuffer.allocate(8).putLong(step).array());
             int o = h[h.length - 1] & 0x0f;
             int bin = ((h[o] & 0x7f) << 24) | ((h[o + 1] & 0xff) << 16) | ((h[o + 2] & 0xff) << 8) | (h[o + 3] & 0xff);
-            return String.format("%06d", bin % 1_000_000);
+            return String.format(Locale.ROOT, "%06d", bin % 1_000_000);
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
@@ -93,7 +94,7 @@ public final class Totp {
     }
 
     static byte[] base32Decode(String s) {
-        String clean = s.replace("=", "").replace(" ", "").toUpperCase();
+        String clean = s.replace("=", "").replace(" ", "").toUpperCase(Locale.ROOT);
         byte[] out = new byte[clean.length() * 5 / 8];
         int buffer = 0;
         int bits = 0;

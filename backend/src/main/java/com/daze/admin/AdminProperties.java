@@ -46,4 +46,11 @@ public record AdminProperties(@DefaultValue("") String path, @DefaultValue("") S
             return null;
         }
     }
+
+    /** Never prints the key (or the bootstrap address, which is personal data). */
+    @Override
+    public String toString() {
+        return "AdminProperties[path=" + path + ", totpKey=" + (totpKey.isEmpty() ? "[blank]" : "[redacted]")
+                + ", ipAllowlist=" + ipAllowlist + ", bootstrapEmail=" + (bootstrapEmail.isEmpty() ? "[blank]" : "[set]") + "]";
+    }
 }

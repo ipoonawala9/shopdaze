@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
@@ -67,5 +68,19 @@ class TotpTest {
     void otpauthUriIsEncoded() {
         assertThat(Totp.otpauthUri("a+b@x.com", "ABC"))
                 .isEqualTo("otpauth://totp/Daz%C3%A9:a%2Bb%40x.com?secret=ABC&issuer=Daz%C3%A9&algorithm=SHA1&digits=6&period=30");
+    }
+
+    @Test
+    void codesAreAsciiDigitsUnderAnyDefaultLocale() {
+        Locale before = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"));
+            assertThat(Totp.code(SECRET, Totp.step(Instant.ofEpochSecond(59)))).isEqualTo("287082");
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            // lower-case 'i' upper-cases to dotted 'İ' in Turkish, which isn't Base32
+            assertThat(Totp.base32Decode("nbusa5dimvzgk")).isEqualTo("hi there".getBytes(StandardCharsets.US_ASCII));
+        } finally {
+            Locale.setDefault(before);
+        }
     }
 }
