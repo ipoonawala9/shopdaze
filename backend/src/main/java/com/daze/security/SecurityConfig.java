@@ -102,13 +102,16 @@ public class SecurityConfig {
         return reg;
     }
 
-    /** Right after the proxy secret, so the client IP it checks is the proxied one. Off when the allowlist is blank. */
+    /**
+     * Right after the proxy secret, so the client IP it checks is the proxied one. Off when the allowlist is blank.
+     * Registered for every path: the filter picks admin paths itself on the decoded path, which servlet URL patterns
+     * can't be relied on to do.
+     */
     @Bean
     FilterRegistrationBean<AdminIpAllowlistFilter> adminIpAllowlistFilter(AdminProperties props, ClientIpResolver ipResolver,
             ProblemWriter problems) {
         FilterRegistrationBean<AdminIpAllowlistFilter> reg =
                 new FilterRegistrationBean<>(new AdminIpAllowlistFilter(props, ipResolver, problems));
-        reg.addUrlPatterns("/api/admin", "/api/admin/*");
         reg.setOrder(Ordered.HIGHEST_PRECEDENCE + 11);
         return reg;
     }

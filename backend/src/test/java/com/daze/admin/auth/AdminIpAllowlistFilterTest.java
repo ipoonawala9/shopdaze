@@ -24,7 +24,11 @@ class AdminIpAllowlistFilterTest {
 
     /** The response status for a proxied request whose client IP is {@code ip}; 200 means it went through. */
     private static int statusFor(AdminIpAllowlistFilter f, String ip) throws Exception {
-        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/admin/me");
+        return statusFor(f, ip, "/api/admin/me");
+    }
+
+    private static int statusFor(AdminIpAllowlistFilter f, String ip, String uri) throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", uri);
         req.setAttribute(ProxySecretFilter.VERIFIED_ATTRIBUTE, Boolean.TRUE);
         req.addHeader(ClientIpResolver.HEADER, ip);
         req.setRemoteAddr("10.255.255.1");
@@ -76,6 +80,15 @@ class AdminIpAllowlistFilterTest {
         assertThat(res.getContentAsString()).contains("\"detail\":\"not found\"");
         // garbage where an IP should be never matches
         assertThat(statusFor(f, "::::")).isEqualTo(404);
+    }
+
+    @Test
+    void encodedAdminPathsAreCheckedAndOtherPathsAreNot() throws Exception {
+        AdminIpAllowlistFilter f = filter("203.0.113.0/28");
+        assertThat(statusFor(f, "192.0.2.50", "/api/%61dmin/me")).isEqualTo(404);
+        assertThat(statusFor(f, "192.0.2.50", "/api/admin")).isEqualTo(404);
+        assertThat(statusFor(f, "192.0.2.50", "/api/products")).isEqualTo(200);
+        assertThat(statusFor(f, "192.0.2.50", "/api/administrators")).isEqualTo(200);
     }
 
     @Test

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.daze.support.AdminTestSupport;
 import com.daze.support.TestClient;
 import jakarta.servlet.http.Cookie;
+import java.net.URI;
 import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
@@ -129,6 +130,32 @@ class AdminAccessRulesTest extends AdminTestSupport {
 
         client().get("/api/account/me").andExpect(status().isUnauthorized());
         signedIn().get("/api/account/me").andExpect(status().isOk());
+    }
+
+    @Test
+    void absoluteLifetimeHoldsOnPercentEncodedPaths() throws Exception {
+        TestClient c = signInAdmin(email, ADMIN_PASSWORD, secret);
+        Cookie session = new Cookie("DAZE_SESSION", c.sessionValue());
+        mvc.perform(get(URI.create("/api/%61dmin/me")).with(proxied(c.ip())).cookie(session))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Robots-Tag", "noindex, nofollow"))
+                .andExpect(header().string("Cache-Control", "no-store"));
+        clock.advance(Duration.ofHours(8).plusMinutes(1));
+        mvc.perform(get(URI.create("/api/%61dmin/me")).with(proxied(c.ip())).cookie(session))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("X-Robots-Tag", "noindex, nofollow"))
+                .andExpect(header().string("Cache-Control", "no-store"));
+        clock.reset();
+        c.get(ME).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void expiredAdminSessionEndsOnAnyPath() throws Exception {
+        TestClient c = signInAdmin(email, ADMIN_PASSWORD, secret);
+        clock.advance(Duration.ofHours(8).plusMinutes(1));
+        c.get("/api/csrf").andExpect(status().isNoContent());
+        clock.reset();
+        c.get(ME).andExpect(status().isUnauthorized());
     }
 
     private int maxInactiveInterval(TestClient c) {

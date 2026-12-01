@@ -15,9 +15,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Runs inside the security chain, after the security context is loaded, on {@code /api/admin/**}. Marks every admin
- * response as not indexable and not cacheable, and ends verified sessions 8 hours after sign-in (measured on the
- * application clock). On sign-in routes an ended session is dropped silently so the sign-in can proceed.
+ * Runs inside the security chain, after the security context is loaded, on every request. A verified admin session past
+ * 8 hours from sign-in (measured on the application clock) ends whatever path the request is for. Admin paths, matched
+ * on the decoded path like the authorization rules, are marked not indexable and not cacheable, and answered 401 once
+ * the session has ended; on sign-in routes and non-admin paths the ended session is dropped and the request goes on
+ * without it.
  */
 public class AdminSessionFilter extends OncePerRequestFilter {
 
@@ -32,19 +34,16 @@ public class AdminSessionFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI();
-        return !(path.equals("/api/admin") || path.startsWith("/api/admin/"));
-    }
-
-    @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        response.setHeader("X-Robots-Tag", "noindex, nofollow");
-        response.setHeader("Cache-Control", "no-store");
+        boolean adminPath = AdminPaths.isAdmin(request);
+        if (adminPath) {
+            response.setHeader("X-Robots-Tag", "noindex, nofollow");
+            response.setHeader("Cache-Control", "no-store");
+        }
         if (expired(request)) {
             AdminSession.end(request);
-            if (!request.getRequestURI().startsWith("/api/admin/auth/")) {
+            if (adminPath && !AdminPaths.isAdminAuth(request)) {
                 problems.write(response, HttpStatus.UNAUTHORIZED, ENDED);
                 return;
             }

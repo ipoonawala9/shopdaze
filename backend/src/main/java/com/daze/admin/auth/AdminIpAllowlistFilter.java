@@ -52,10 +52,16 @@ public class AdminIpAllowlistFilter extends OncePerRequestFilter {
         this.problems = problems;
     }
 
+    /** Decoded-path match, the same as the authorization rules: {@code /api/%61dmin} is checked too. */
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return ranges.isEmpty() || !AdminPaths.isAdmin(request);
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (!ranges.isEmpty() && !allowed(ips.resolve(request))) {
+        if (!allowed(ips.resolve(request))) {
             problems.write(response, HttpStatus.NOT_FOUND, "not found");
             return;
         }
