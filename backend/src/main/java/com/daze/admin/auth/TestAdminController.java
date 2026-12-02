@@ -1,6 +1,7 @@
 package com.daze.admin.auth;
 
 import com.daze.common.BadRequestException;
+import com.daze.common.TextSanitizer;
 import java.util.Map;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,6 +28,6 @@ public class TestAdminController {
         if (email == null || email.isBlank()) {
             throw new BadRequestException("email is required");
         }
-        return Map.of("token", tokens.issue(AdminTokenService.INVITE, email.trim().toLowerCase(), null, null));
+        return Map.of("token", tokens.issue(AdminTokenService.INVITE, TextSanitizer.normaliseEmail(email), null, null));
     }
 }

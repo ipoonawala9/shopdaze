@@ -8,10 +8,10 @@ Plan 6's runbook links here.
 | Variable | Where | What it is |
 |---|---|---|
 | `ADMIN_PATH` | API **and** storefront | The secret address of the console: `https://<site>/<ADMIN_PATH>`. 16–64 characters from `A-Z a-z 0-9 _ -`, and it can't start with `admin-console`. Generate one with `openssl rand -hex 12` (24 characters). **It must be identical on the API and the storefront.** Unset or invalid, the console is off and every admin URL is the normal 404. It's an extra layer, not the lock: every admin call still needs a verified admin session. |
-| `ADMIN_TOTP_KEY` | API only | Base64 of 32 random bytes: `openssl rand -base64 32`. It encrypts every admin's authenticator secret. Unset or invalid, the console is off. |
+| `ADMIN_TOTP_KEY` | API only | Base64 of 32 random bytes: `openssl rand -base64 32`. It encrypts every admin's authenticator secret. Left blank, the console is off. A non-blank value that isn't base64 of exactly 32 bytes stops the API from starting. |
 | `PROXY_SECRET` | API **and** storefront | Already used by the API proxy. The console needs it too: the storefront signs a header with it, and the console refuses to load without that header. Same value on both sides, at least 32 characters. |
 | `ADMIN_IP_ALLOWLIST` | API only | Optional. Comma-separated IPs or CIDRs (v4 and v6), e.g. `203.0.113.7,2001:db8::/32`. When set, `/api/admin` answers only those addresses. Blank means no restriction. Don't set it if the founder signs in from a phone on mobile data. |
-| `ADMIN_BOOTSTRAP_EMAIL` | API only | The first admin's email. See below. |
+| `ADMIN_BOOTSTRAP_EMAIL` | API only | The first admin's email. Only read at startup. See below. |
 | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | API only | Product photos and videos. See below. |
 
 ### Never rotate `ADMIN_TOTP_KEY`

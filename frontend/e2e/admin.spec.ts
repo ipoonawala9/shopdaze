@@ -37,7 +37,7 @@ test("invite, enrol, build a product, ship and refund an order", async ({ page, 
   await page.getByLabel("your name").fill("Asha Admin");
   await page.getByLabel("choose a password").fill(PASSWORD);
   await page.getByRole("button", { name: "next" }).click();
-  const keyText = await page.locator("code").first().innerText();
+  const keyText = await page.getByText("can't scan? enter this key:").locator("xpath=following-sibling::code").innerText();
   const secret = keyText.replace(/\s/g, "");
   await page.getByLabel("6-digit code from the app").fill(await nextTotp(secret, usedSteps));
   await page.getByRole("button", { name: "turn on 2-step verification" }).click();
@@ -65,11 +65,20 @@ test("invite, enrol, build a product, ship and refund an order", async ({ page, 
   await page.getByRole("button", { name: "add photo.png" }).click();
   await expect(page.getByRole("listitem", { name: "e2e photo" })).toBeVisible();
 
+  // A cached list page that will include the product: it isn't there while the product is a draft.
+  const listing = await page.context().newPage();
+  await listing.goto("/shop/tops");
+  await expect(listing.getByRole("heading", { name: "tops" }).first()).toBeVisible();
+  await expect(listing.getByText(name)).toHaveCount(0);
+
   await page.getByRole("button", { name: "publish", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "publish", exact: true }).click();
   await expect(page.getByText("live", { exact: true }).first()).toBeVisible();
 
-  // The shop shows it straight away (the API asked the storefront to refresh its cache).
+  // The shop shows it straight away: the API asked the storefront to refresh its cached lists.
+  await listing.goto("/shop/tops");
+  await expect(listing.getByText(name).first()).toBeVisible({ timeout: 5_000 });
+  await listing.close();
   const shop = await page.context().newPage();
   await shop.goto(`/products/${slug}`);
   await expect(shop.getByRole("heading", { name })).toBeVisible();
@@ -86,9 +95,17 @@ test("invite, enrol, build a product, ship and refund an order", async ({ page, 
 
   // Pack and ship it.
   await page.goto(`${ADMIN}/orders`);
+  await expect(page.getByRole("tab", { name: /to pack/, selected: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: number })).toBeVisible();
   await page.getByRole("link", { name: number }).click();
   await page.getByRole("button", { name: "create shipment" }).click();
   await expect(page.getByText(/E2E\d{10}/)).toBeVisible();
+
+  // Shipped, so it has left the packing list.
+  await page.goto(`${ADMIN}/orders`);
+  await expect(page.getByRole("table", { name: "orders" })).toBeVisible();
+  await expect(page.getByRole("link", { name: number })).toHaveCount(0);
+  await page.goto(`${ADMIN}/orders/${number}`);
 
   // A partial refund needs the password again.
   await page.getByRole("button", { name: "refund", exact: true }).click();
@@ -102,7 +119,7 @@ test("invite, enrol, build a product, ship and refund an order", async ({ page, 
   const row = page.getByRole("listitem").filter({ hasText: "e2e partial" });
   await expect(row.getByText("₹100", { exact: true })).toBeVisible();
   await expect(row.getByText("succeeded")).toBeVisible();
-  await expect(page.getByText("paid", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("heading", { name: number }).locator("..").getByText("paid", { exact: true })).toBeVisible();
 
   // Sign out and back in with the authenticator.
   await page.getByRole("button", { name: "sign out" }).first().click();

@@ -22,6 +22,7 @@ export default defineConfig({
     {
       command: "mvn -q -f ../backend/pom.xml spring-boot:run -Dspring-boot.run.profiles=local,e2e",
       url: "http://localhost:18081/api/health",
+      // A reused API (reuseExistingServer) must already have been started with these admin variables.
       // FRONTEND_URL points the API's cache-refresh calls at this run's storefront. Cloudinary's e2e values are in application-e2e.yml.
       env: { PORT: "18081", PROXY_SECRET, ADMIN_PATH, ADMIN_TOTP_KEY, FRONTEND_URL: "http://localhost:3001" },
       timeout: 240_000,
