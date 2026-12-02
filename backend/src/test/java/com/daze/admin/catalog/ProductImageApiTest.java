@@ -23,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
 class ProductImageApiTest extends AdminTestSupport {
@@ -92,6 +93,11 @@ class ProductImageApiTest extends AdminTestSupport {
         return json.readTree(body);
     }
 
+    private ResultActions publish(String id) throws Exception {
+        String updatedAt = json.readTree(admin.get("/api/admin/products/" + id).andReturn().getResponse().getContentAsString()).get("updatedAt").asString();
+        return admin.post("/api/admin/products/" + id + "/status", Map.of("status", "ACTIVE", "expectedUpdatedAt", updatedAt));
+    }
+
     private long audits(String action, String productId) {
         return jdbc.sql("select count(*) from audit_log where action = :a and admin_user_id = :actor and entity_id = :e")
                 .param("a", action).param("actor", actor).param("e", productId).query(Long.class).single();
@@ -131,6 +137,50 @@ class ProductImageApiTest extends AdminTestSupport {
         assertThat(audits(AuditService.Actions.IMAGE_REMOVED, id)).isEqualTo(1);
         assertThat(cloudinary.destroyed()).containsExactly("daze/products/a2");
         assertThat(revalidator.tags()).contains("catalog");
+    }
+
+    private String removeOnlyImage(String productId) throws Exception {
+        String imageId = jdbc.sql("select id from product_images where product_id = :p").param("p", UUID.fromString(productId)).query(UUID.class).single().toString();
+        admin.delete("/api/admin/products/" + productId + "/images/" + imageId, null).andExpect(status().isOk());
+        return imageId;
+    }
+
+    private void orderWithImage(String productId, String imageUrl) {
+        UUID order = Fixtures.pendingOrder(jdbc, Fixtures.newUser(jdbc));
+        Fixtures.addItem(jdbc, order, "avocado-set", "M", 1);
+        jdbc.sql("update order_items set image_url = :u where order_id = :o").param("u", imageUrl).param("o", order).update();
+    }
+
+    /** Past orders show the photo they were bought with: it stays in Cloudinary after it's taken off the product. */
+    @Test
+    void photoInAPastOrderIsNotDestroyed() throws Exception {
+        String id = newProduct("DRAFT");
+        String publicId = "daze/products/ord" + UUID.randomUUID().toString().substring(0, 8);
+        String url = addOk(id, publicId, "front").get(0).get("url").asString();
+        orderWithImage(id, url);
+        removeOnlyImage(id);
+        assertThat(imageCount(id)).isZero();
+        assertThat(cloudinary.destroyed()).isEmpty();
+
+        // the same asset under another delivery URL (another version of it)
+        String other = "daze/products/ord" + UUID.randomUUID().toString().substring(0, 8);
+        addOk(id, other, "front");
+        orderWithImage(id, "https://res.cloudinary.com/daze-test/image/upload/f_auto,q_auto/v1/" + other + ".webp");
+        removeOnlyImage(id);
+        assertThat(cloudinary.destroyed()).isEmpty();
+    }
+
+    @Test
+    void photoOnAnotherProductIsNotDestroyed() throws Exception {
+        String publicId = "daze/products/shared" + UUID.randomUUID().toString().substring(0, 8);
+        String a = newProduct("DRAFT");
+        String b = newProduct("DRAFT");
+        addOk(a, publicId, "front");
+        addOk(b, publicId, "front");
+        removeOnlyImage(a);
+        assertThat(cloudinary.destroyed()).isEmpty();
+        removeOnlyImage(b); // the last one using it
+        assertThat(cloudinary.destroyed()).containsExactly(publicId);
     }
 
     @Test
@@ -202,7 +252,7 @@ class ProductImageApiTest extends AdminTestSupport {
     void lastImageOfActiveProductStays() throws Exception {
         String id = newProduct("DRAFT");
         String imageId = addOk(id, "daze/products/a1", "a").get(0).get("id").asString();
-        admin.post("/api/admin/products/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isOk());
+        publish(id).andExpect(status().isOk());
         admin.delete("/api/admin/products/" + id + "/images/" + imageId, null).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("a published product needs at least one photo"));
         assertThat(imageCount(id)).isEqualTo(1);
@@ -315,9 +365,9 @@ class ProductImageApiTest extends AdminTestSupport {
     void publishNeedsAnImageNotJustVideo() throws Exception {
         String id = newProduct("DRAFT");
         addVideoOk(id, "daze/products/v1");
-        admin.post("/api/admin/products/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isConflict());
+        publish(id).andExpect(status().isConflict());
         addOk(id, "daze/products/a1", "photo");
-        admin.post("/api/admin/products/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isOk());
+        publish(id).andExpect(status().isOk());
     }
 
     @Test
@@ -325,7 +375,7 @@ class ProductImageApiTest extends AdminTestSupport {
         String id = newProduct("DRAFT");
         addVideoOk(id, "daze/products/v1");
         String imageId = addOk(id, "daze/products/a1", "photo").get(1).get("id").asString();
-        admin.post("/api/admin/products/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isOk());
+        publish(id).andExpect(status().isOk());
         admin.delete("/api/admin/products/" + id + "/images/" + imageId, null).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("a published product needs at least one photo"));
         assertThat(imageCount(id)).isEqualTo(2);
@@ -336,7 +386,7 @@ class ProductImageApiTest extends AdminTestSupport {
         String id = newProduct("DRAFT");
         addVideoOk(id, "daze/products/v1");
         addOk(id, "daze/products/a1", "photo");
-        admin.post("/api/admin/products/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isOk());
+        publish(id).andExpect(status().isOk());
         String slug = jdbc.sql("select slug from products where id = :id").param("id", UUID.fromString(id)).query(String.class).single();
         JsonNode detail = json.readTree(client().get("/api/products/" + slug).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(detail.get("images")).hasSize(2);

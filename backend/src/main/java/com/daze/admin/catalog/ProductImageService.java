@@ -21,7 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Product photos. Each write and its audit row commit together; the catalogue cache and the storefront are told after
- * the commit, and a deleted photo is removed from Cloudinary after that, never inside the transaction.
+ * the commit, and a deleted photo is removed from Cloudinary after that, never inside the transaction, and only when
+ * nothing else shows it: past orders keep the photo they were bought with.
  */
 @Service
 public class ProductImageService {
@@ -142,13 +143,13 @@ public class ProductImageService {
     }
 
     public List<ImageView> remove(UUID actor, UUID productId, UUID imageId) {
-        record Removed(List<ImageView> views, String publicId, String kind) {}
+        record Removed(List<ImageView> views, String publicId, String kind, String url) {}
         Removed removed = tx.execute(status -> {
             String productStatus = lock(productId);
-            record Row(String publicId, String alt, String kind) {}
-            Row row = jdbc.sql("select cloudinary_public_id, alt, kind from product_images where id = :i and product_id = :p")
+            record Row(String publicId, String alt, String kind, String url) {}
+            Row row = jdbc.sql("select cloudinary_public_id, alt, kind, url from product_images where id = :i and product_id = :p")
                     .param("i", imageId).param("p", productId)
-                    .query((rs, n) -> new Row(rs.getString("cloudinary_public_id"), rs.getString("alt"), rs.getString("kind")))
+                    .query((rs, n) -> new Row(rs.getString("cloudinary_public_id"), rs.getString("alt"), rs.getString("kind"), rs.getString("url")))
                     .optional().orElseThrow(() -> new NotFoundException("photo not found"));
             long photos = jdbc.sql("select count(*) from product_images where product_id = :p and kind = 'IMAGE'").param("p", productId)
                     .query(Long.class).single();
@@ -162,10 +163,10 @@ public class ProductImageService {
             before.put("alt", row.alt());
             before.put("kind", row.kind());
             audit.record(actor, AuditService.Actions.IMAGE_REMOVED, "product", productId.toString(), before, null);
-            return new Removed(images(productId), row.publicId(), row.kind());
+            return new Removed(images(productId), row.publicId(), row.kind(), row.url());
         });
         products.published();
-        if (removed.publicId() != null && !removed.publicId().isBlank()) {
+        if (removed.publicId() != null && !removed.publicId().isBlank() && !stillUsed(removed.publicId(), removed.url())) {
             if ("VIDEO".equals(removed.kind())) {
                 cloudinary.destroyVideo(removed.publicId());
             } else {
@@ -173,6 +174,14 @@ public class ProductImageService {
             }
         }
         return removed.views();
+    }
+
+    /** A past order or another product's photo shows this asset, under this URL or another one of the same public id. */
+    private boolean stillUsed(String publicId, String url) {
+        return jdbc.sql("""
+                        select exists (select 1 from product_images where cloudinary_public_id = :pid or url = :url)
+                            or exists (select 1 from order_items where image_url = :url or position('/' || cast(:pid as text) || '.' in image_url) > 0)""")
+                .param("pid", publicId).param("url", url).query(Boolean.class).single();
     }
 
     /** Locks the product row (so concurrent photo edits queue up) and returns its status. */
