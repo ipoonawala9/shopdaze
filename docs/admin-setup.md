@@ -33,15 +33,27 @@ More admins are invited from the console's **admins** screen (it asks for the pa
 
 - **A recovery code:** on the verify screen choose "use a recovery code instead". Each of the 10 codes works once. The console emails the admin when one is used. After signing in, regenerate the codes from the admins screen.
 - **No codes either:** another admin resets 2-step verification from the admins screen. The locked-out admin gets an emailed link to set up again.
-- **The only admin is locked out:** there's nobody left to reset them in the console. The developer has to remove that admin's row in the database (and set `ADMIN_BOOTSTRAP_EMAIL` again), then follow "The first admin".
+- **The only admin is locked out:** there's nobody left to reset them in the console, and the old account can't be deleted (the audit log refers to it and can't be changed). The developer instead retires the old account in the database, freeing its email:
+
+  ```sql
+  update users set email = 'locked-out-' || id || '@invalid', status = 'DISABLED', mfa_enabled = false
+  where email = 'founder@example.com' and role = 'ADMIN';
+  ```
+
+  Then set `ADMIN_BOOTSTRAP_EMAIL` to the founder's email, restart the API, and follow "The first admin" from step 2: the API emails a new invite. The old account's history stays in the audit log.
 
 ## Refunds that didn't confirm
 
 If Razorpay doesn't answer while the console is making a refund, the refund is recorded as **pending** and
 the order shows a "settle" button. Don't refund again. Open the Razorpay dashboard, find the refund for the
 payment, then click **settle** on the order and choose what happened. If it went through, paste its
-`rfnd_…` id. While a refund is pending, the order can't be refunded again. The orders screen's
+`rfnd_…` id. While a refund is pending, the order can't be refunded again or shipped. The orders screen's
 "pending refunds" tab lists them all. Settling asks for the password or a code first.
+
+The shop's automatic refunds (a second payment for the same order, or a size that sold out) retry by
+themselves when Razorpay sends its next webhook. If one stays pending, settle it the same way. Settling it
+as failed frees the amount: refund it again from the order page, or, for a second payment on a paid order,
+from the Razorpay dashboard.
 
 ## Shipments that "didn't confirm"
 

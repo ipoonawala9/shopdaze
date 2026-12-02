@@ -1,6 +1,7 @@
 package com.daze.admin.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.daze.admin.AdminProperties;
 import com.daze.audit.AuditService;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(OutputCaptureExtension.class)
@@ -92,5 +94,28 @@ class AdminBootstrapTest extends AdminTestSupport {
         });
         assertThat(liveInvites(email)).isZero();
         assertThat(liveInvites(customer)).isZero();
+    }
+
+    /** docs/admin-setup.md, "The only admin is locked out": the row stays (the audit log refers to it) under another email. */
+    @Test
+    void documentedOnlyAdminRecoverySendsANewInvite() throws Exception {
+        String email = uniqueAdminEmail();
+        createAdmin(email, ADMIN_PASSWORD);
+        UUID id = adminId(email);
+        audit.recordNow(id, AuditService.Actions.ORDER_VIEWED, "order", "DZ-000000-TEST", null, null);
+        // the row can't simply be deleted
+        assertThatThrownBy(() -> jdbc.sql("delete from users where id = :id").param("id", id).update())
+                .isInstanceOf(DataIntegrityViolationException.class);
+        withNoActiveAdmins(() -> {
+            bootstrap(email).run(null);
+            assertThat(liveInvites(email)).isZero(); // the old account still holds the address
+        });
+        jdbc.sql("""
+                        update users set email = 'locked-out-' || id || '@invalid', status = 'DISABLED', mfa_enabled = false
+                        where email = :e and role = 'ADMIN'""")
+                .param("e", email).update();
+        withNoActiveAdmins(() -> bootstrap(email).run(null));
+        assertThat(liveInvites(email)).isEqualTo(1);
+        assertThat(emails.latestTo(email).orElseThrow().html()).contains("/test-admin-path-0123456789/invite/");
     }
 }
