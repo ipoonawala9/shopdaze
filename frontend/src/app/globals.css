@@ -16,6 +16,10 @@
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* The header's height: the hero slides under it by this much. */
+:root { --header-h: 88px; }
+@media (min-width: 640px) { :root { --header-h: 104px; } }
+
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;

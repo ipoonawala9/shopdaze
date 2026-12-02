@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HeroSlide } from "@/lib/types";
 import { Hero } from "./Hero";
@@ -51,7 +52,8 @@ describe("Hero", () => {
     vi.useFakeTimers();
     render(<Hero slides={[slide(1)]} />);
     const section = screen.getByRole("region", { name: "featured" });
-    expect(section.className).toContain("h-[100svh]");
+    expect(section.className).toContain("h-[calc(100svh-2rem)]");
+    expect(section.className).toContain("-mt-[var(--header-h)]"); // the see-through header sits over it
     expect(screen.getByRole("img", { name: "slide 1 photo" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "shop 1" })).toHaveAttribute("href", "/shop");
     expect(screen.queryByRole("button", { name: /slide/ })).toBeNull();
@@ -177,5 +179,17 @@ describe("Hero", () => {
     render(<Hero slides={[slide(1), slide(2)]} />);
     expect(screen.getAllByRole("link")).toHaveLength(1);
     expect(screen.getByRole("link", { name: "shop 1" })).toBeInTheDocument();
+  });
+
+  it("dotsAreAtLeast24px", () => {
+    render(<Hero slides={[slide(1), slide(2)]} />);
+    const dot = screen.getByRole("button", { name: "show slide 1" });
+    expect(dot.className).toContain("min-w-6");
+    expect(dot.className).toContain("h-6");
+  });
+
+  it("noAutoplayAttributeBeforeMount", () => {
+    const video = slide(1, { mediaKind: "VIDEO", mediaUrl: "https://res.cloudinary.com/d/video/upload/a.mp4", posterUrl: "/p.jpg" });
+    expect(renderToString(<Hero slides={[video]} />)).not.toMatch(/autoplay/i);
   });
 });

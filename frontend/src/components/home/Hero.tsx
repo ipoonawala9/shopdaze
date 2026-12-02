@@ -32,6 +32,13 @@ function usePrefersReducedMotion() {
   return useSyncExternalStore(subscribeReduced, () => window.matchMedia(REDUCED_QUERY).matches, () => false);
 }
 
+const noSubscription = () => () => {};
+
+/** False on the server and during hydration, so a video never starts before reduced motion is known. */
+function useMounted() {
+  return useSyncExternalStore(noSubscription, () => true, () => false);
+}
+
 const control =
   "transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream focus-visible:ring-4 focus-visible:ring-pink-deep/70";
 
@@ -117,7 +124,7 @@ export function Hero({ slides }: { slides: HeroSlide[] }) {
     <section
       aria-label="featured"
       aria-roledescription={many ? "carousel" : undefined}
-      className="relative isolate h-[100svh] min-h-[540px] w-full overflow-hidden bg-blush"
+      className="relative isolate -mt-[var(--header-h)] h-[calc(100svh-2rem)] min-h-[540px] w-full overflow-hidden bg-blush"
       onPointerEnter={(e) => setHovered(e.pointerType === "mouse")} // a tap "enters" but never leaves
       onPointerLeave={() => setHovered(false)}
       onFocus={onFocus}
@@ -158,6 +165,8 @@ export function Hero({ slides }: { slides: HeroSlide[] }) {
                 />
               </div>
               <div className="absolute inset-0 bg-gradient-to-t from-ink/65 via-ink/10 to-transparent" />
+              {/* keeps the see-through menu readable */}
+              <div className="absolute inset-x-0 top-0 h-48 bg-gradient-to-b from-ink/55 to-transparent" />
               <SlideText slide={slide} active={isActive} roomForDots={many} />
             </div>
           );
@@ -192,7 +201,7 @@ export function Hero({ slides }: { slides: HeroSlide[] }) {
                   aria-label={`show slide ${i + 1}`}
                   aria-current={isActive ? "true" : undefined}
                   onClick={() => go(i)}
-                  className={`group grid h-6 place-items-center rounded-full px-1 ${control}`}
+                  className={`group grid h-6 min-w-6 place-items-center rounded-full px-1 ${control}`}
                 >
                   <span
                     className={`relative block h-1.5 overflow-hidden rounded-full transition-all duration-500 ease-[var(--ease-soft)] ${
@@ -215,7 +224,7 @@ export function Hero({ slides }: { slides: HeroSlide[] }) {
         </>
       )}
 
-      <NameTag className="absolute right-6 top-24 z-20 hidden md:block lg:right-16" />
+      <NameTag className="absolute right-6 top-40 z-20 hidden md:block lg:right-16" />
     </section>
   );
 }
@@ -233,6 +242,7 @@ function SlideMedia({
   reduced: boolean;
   videoRef: (el: HTMLVideoElement | null) => void;
 }) {
+  const mounted = useMounted();
   const fit = "absolute inset-0 h-full w-full object-cover object-center sm:object-[50%_62%]";
 
   if (slide.mediaKind === "VIDEO") {
@@ -242,7 +252,7 @@ function SlideMedia({
         muted
         playsInline
         loop
-        autoPlay={!reduced}
+        autoPlay={mounted && !reduced}
         preload={active ? "auto" : "metadata"}
         poster={slide.posterUrl ?? undefined}
         aria-label={slide.alt}

@@ -7,7 +7,7 @@ import { useBagDrawer, useCart } from "@/lib/cart-store";
 import { Header } from "./Header";
 
 /** Client wrapper that owns the header's overlays: search and the bag drawer. */
-export function SiteChrome({ children }: { children: ReactNode }) {
+export function SiteChrome({ children, categories, drawerCategories }: { children: ReactNode; categories?: ReactNode; drawerCategories?: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const bagOpen = useBagDrawer((s) => s.open);
   const setBagOpen = useBagDrawer((s) => s.setOpen);
@@ -33,7 +33,7 @@ export function SiteChrome({ children }: { children: ReactNode }) {
 
   return (
     <>
-      <Header onSearch={() => setSearchOpen(true)} onBag={() => setBagOpen(true)} bagCount={bagCount} />
+      <Header onSearch={() => setSearchOpen(true)} onBag={() => setBagOpen(true)} bagCount={bagCount} categories={categories} drawerCategories={drawerCategories} />
       {children}
       <SearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)} />
       <CartDrawer open={bagOpen} onClose={() => setBagOpen(false)} />

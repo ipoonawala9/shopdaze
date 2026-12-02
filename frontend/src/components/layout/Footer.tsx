@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { InstagramIcon } from "@/components/ui/Icons";
-import { NAV, POLICIES, SITE } from "@/lib/site";
+import { POLICIES, SHOP_LINKS, SITE } from "@/lib/site";
 import type { SiteFooter } from "@/lib/types";
 
 /** `legal` comes from the business settings; null (API unreachable, or while loading) shows the brand name. */
@@ -22,7 +22,7 @@ export function Footer({ newsletter, legal }: { newsletter?: ReactNode; legal: S
         <div>
           <h2 className="mb-4 text-sm lowercase">shop</h2>
           <ul className="space-y-2 text-sm lowercase text-muted">
-            {NAV.filter((n) => n.href.startsWith("/shop") || n.href === "/categories").map((n) => (
+            {SHOP_LINKS.map((n) => (
               <li key={n.href}><Link href={n.href} className={linkCls}>{n.label}</Link></li>
             ))}
           </ul>
