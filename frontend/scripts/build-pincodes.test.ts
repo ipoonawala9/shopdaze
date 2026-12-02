@@ -24,6 +24,9 @@ describe("buildPincodes", () => {
       row("751001", "KHORDHA", "ORISSA"), row("605001", "PONDICHERRY", "PONDICHERRY"), row("492001", "RAIPUR", "CHATTISGARH"),
       row("248001", "DEHRADUN", "UTTARANCHAL"), row("180001", "JAMMU", "JAMMU & KASHMIR"), row("194101", "LEH", "JAMMU & KASHMIR"),
       row("744101", "SOUTH ANDAMAN", "ANDAMAN & NICOBAR ISLANDS"), row("396210", "DAMAN", "DAMAN & DIU"), row("396230", "DADRA & NAGAR HAVELI", "DADRA & NAGAR HAVELI"),
+      row("793001", "EAST KHASI HILLS", "Megalaya"), row("744102", "SOUTH ANDAMAN", "Andaman and Nico.In."), row("396235", "DADRA", "Dadra and Nagar Hav."),
+      row("400050", "MUMBAI SUBUEBAN", "Maharashtra"), row("160017", "CHANDIGHAR", "Chandigarh"), row("402201", "RAIGARH(MH)", "Maharashtra"),
+      row("605002", "PONDICHERRY", "Tamil Nadu"), row("609602", "KARAIKAL", "Tamil Nadu"),
       row("700124", "NORTH 24 PARGANAS", "WEST BENGAL"),
     ]));
     const at = (pin: string) => files[pin.slice(0, 2)][pin];
@@ -45,6 +48,14 @@ describe("buildPincodes", () => {
     expect(at("744101")[1]).toBe("Andaman and Nicobar Islands");
     expect(at("396210")[1]).toBe("Dadra and Nagar Haveli and Daman and Diu");
     expect(at("396230")[1]).toBe("Dadra and Nagar Haveli and Daman and Diu");
+    expect(at("793001")[1]).toBe("Meghalaya"); // the directory's own spellings
+    expect(at("744102")[1]).toBe("Andaman and Nicobar Islands");
+    expect(at("396235")[1]).toBe("Dadra and Nagar Haveli and Daman and Diu");
+    expect(at("400050")[0]).toBe("Mumbai");
+    expect(at("160017")[0]).toBe("Chandigarh");
+    expect(at("402201")[0]).toBe("Raigarh");
+    expect(at("605002")).toEqual(["Puducherry", "Puducherry"]);
+    expect(at("609602")).toEqual(["Karaikal", "Puducherry"]);
     expect(at("700124")).toEqual(["North 24 Parganas", "West Bengal"]);
   });
 

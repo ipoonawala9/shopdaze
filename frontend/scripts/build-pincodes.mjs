@@ -17,15 +17,18 @@ const ALIASES = {
   "new delhi": "Delhi", "nct of delhi": "Delhi", "telengana": "Telangana", "tamilnadu": "Tamil Nadu",
   "dadra and nagar haveli": "Dadra and Nagar Haveli and Daman and Diu", "daman and diu": "Dadra and Nagar Haveli and Daman and Diu",
   "the dadra and nagar haveli and daman and diu": "Dadra and Nagar Haveli and Daman and Diu",
+  "dadra and nagar hav.": "Dadra and Nagar Haveli and Daman and Diu", "andaman and nico.in.": "Andaman and Nicobar Islands", "megalaya": "Meghalaya",
   "andaman and nicobar": "Andaman and Nicobar Islands", "jammu and kashmir": "Jammu and Kashmir",
 };
 /** District names shoppers don't use for their city. */
 const CITIES = {
-  "Mumbai Suburban": "Mumbai", "Mumbai City": "Mumbai", "Bangalore": "Bengaluru", "Bengaluru Urban": "Bengaluru", "Bangalore Urban": "Bengaluru",
+  "Mumbai Suburban": "Mumbai", "Mumbai Subueban": "Mumbai", "Chandighar": "Chandigarh", "Pondicherry": "Puducherry", "Mumbai City": "Mumbai", "Bangalore": "Bengaluru", "Bengaluru Urban": "Bengaluru", "Bangalore Urban": "Bengaluru",
   "Gurgaon": "Gurugram", "Gautam Buddha Nagar": "Noida", "Kamrup Metro": "Guwahati", "Kamrup Metropolitan": "Guwahati", "Ahmadabad": "Ahmedabad",
 };
 /** Became Ladakh in 2019, after the directory's older files. */
 const LADAKH = new Set(["Leh", "Leh Ladakh", "Kargil"]);
+/** Union-territory districts the directory files under the state around them. */
+const PUDUCHERRY = new Set(["Pondicherry", "Puducherry", "Karaikal", "Mahe", "Yanam"]);
 const NONE = new Set(["", "NA", "N/A", "NULL"]);
 
 const byLower = new Map(STATES.map((s) => [s.toLowerCase(), s]));
@@ -72,8 +75,9 @@ export function buildPincodes(csvText) {
     const key = tidy(rawState).toLowerCase();
     let state = byLower.get(key) ?? ALIASES[key];
     if (!state) { unknown.add(rawState); continue; }
-    const district = title(rawDistrict);
+    const district = title(rawDistrict.replace(/\([^)]*\)/g, " ")); // "Raigarh(Mh)"
     if (state === "Jammu and Kashmir" && LADAKH.has(district)) state = "Ladakh";
+    if (PUDUCHERRY.has(district)) state = "Puducherry";
     const city = state === "Delhi" ? "Delhi" : CITIES[district] ?? district;
     const pair = `${city}|${state}`;
     const pairs = counts.get(pin) ?? new Map();
