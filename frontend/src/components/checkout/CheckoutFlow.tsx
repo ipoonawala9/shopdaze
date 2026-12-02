@@ -88,6 +88,18 @@ export function CheckoutFlow() {
     else void pushBagForCheckout().then(setCart);
   }, []);
 
+  const refreshQuote = useCallback(async () => {
+    if (!addressId) return null;
+    try {
+      const q = await apiFetch<CheckoutQuote>("/api/account/checkout/quote", { json: { addressId, shippingMethod: method } });
+      setQuote(q);
+      setCart(q.cart);
+      return q.total;
+    } catch {
+      return null;
+    }
+  }, [addressId, method]);
+
   if (error) return <p className="rounded-2xl bg-blush px-5 py-4 text-sm text-pink-deep">{error}</p>;
   if (!cart || addresses === null) return <BlockSkeleton className="h-[520px]" />;
   if (cart.lines.length === 0) {
@@ -136,6 +148,7 @@ export function CheckoutFlow() {
           disabled={!canPay}
           disabledLabel={!verified ? "confirm your email to pay" : !addressId ? "add a delivery address" : !ready ? "fix your bag to continue" : undefined}
           onCartProblem={onCartProblem}
+          onTotalChanged={refreshQuote}
         />
       </SummaryPanel>
     </div>

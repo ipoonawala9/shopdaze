@@ -37,10 +37,22 @@ function forgetKey() {
   }
 }
 
+/** What's being bought: the delivery choices and the bag. */
+const fingerprintOf = (body: PlaceOrderPayload | null, items: { slug: string; size: string; qty: number }[]) =>
+  JSON.stringify({ body, bag: items.map((i) => [i.slug, i.size, i.qty]) });
+
+const totalChanged = (paise: number) => `the total changed to ${formatPaise(paise)} — tap pay again`;
+
 const code = (e: unknown) => (e instanceof ApiError ? (e.body?.code as string | undefined) : undefined);
 
-export function PayButton({ total, payload, disabled, disabledLabel, onCartProblem }: {
+/**
+ * Places the order and opens Razorpay, only ever for the total on the button. When the order comes back at another amount
+ * (or the checkout changed), it stops, shows the new total and waits for another tap.
+ */
+export function PayButton({ total, payload, disabled, disabledLabel, onCartProblem, onTotalChanged }: {
   total: number; payload(): PlaceOrderPayload | null; disabled: boolean; disabledLabel?: string; onCartProblem(cart: CartView | null): void;
+  /** Refreshes the quote; resolves to its total, or null if it couldn't. */
+  onTotalChanged(): Promise<number | null>;
 }) {
   const router = useRouter();
   const busy = useRef(false);
@@ -48,6 +60,11 @@ export function PayButton({ total, payload, disabled, disabledLabel, onCartProbl
   const [working, setWorking] = useState(false);
   const [done, setDone] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // The amount of the order already placed for exactly this attempt, once the shopper has been told about it.
+  const [placed, setPlaced] = useState<{ fp: string; amount: number } | null>(null);
+  const items = useCart((s) => s.items);
+  const amountFor = (fp: string) => (placed?.fp === fp ? placed.amount : total);
+  const shown = amountFor(fingerprintOf(payload(), items));
 
   async function pay() {
     const body = payload();
@@ -56,18 +73,18 @@ export function PayButton({ total, payload, disabled, disabledLabel, onCartProbl
     setWorking(true);
     setNotice(null);
     try {
-      const fingerprint = JSON.stringify({ body, bag: useCart.getState().items.map((i) => [i.slug, i.size, i.qty]) });
-      const place = () => apiFetch<CheckoutSession>("/api/account/checkout", { json: { ...body, idempotencyKey: attemptKey(fingerprint) } });
+      const fingerprint = fingerprintOf(body, useCart.getState().items);
       let session: CheckoutSession;
       try {
-        try {
-          session = await place();
-        } catch (e) {
-          if (code(e) !== "CHECKOUT_CHANGED") throw e;
-          forgetKey(); // the server cancelled the outdated attempt; start a fresh one once
-          session = await place();
-        }
+        session = await apiFetch<CheckoutSession>("/api/account/checkout", { json: { ...body, idempotencyKey: attemptKey(fingerprint) } });
       } catch (e) {
+        if (code(e) === "CHECKOUT_CHANGED") {
+          forgetKey(); // the server cancelled the outdated attempt; the next tap starts a fresh one
+          setPlaced(null);
+          const fresh = await onTotalChanged();
+          setNotice(fresh !== null && fresh !== shown ? totalChanged(fresh) : "your order changed — check the total and tap pay again");
+          return;
+        }
         if (code(e) === "ALREADY_PAID") {
           // Paid already (e.g. the confirmation was lost on the way back): show the order, never charge again.
           paid.current = true;
@@ -81,9 +98,19 @@ export function PayButton({ total, payload, disabled, disabledLabel, onCartProbl
           onCartProblem((e.body?.cart as CartView | undefined) ?? null);
           setNotice(e.detail);
         } else {
-          if (e instanceof ApiError && (e.status === 410 || e.status === 503)) forgetKey();
+          if (e instanceof ApiError && (e.status === 410 || e.status === 503)) {
+            forgetKey();
+            setPlaced(null);
+          }
           setNotice(e instanceof ApiError ? e.detail : "couldn't reach dazé — check your connection and try again");
         }
+        return;
+      }
+      if (session.amount !== amountFor(fingerprint)) {
+        // Razorpay would charge something other than the button says. The key stays, so the next tap resumes this order.
+        setPlaced({ fp: fingerprint, amount: session.amount });
+        setNotice(totalChanged(session.amount));
+        await onTotalChanged();
         return;
       }
       let result;
@@ -119,7 +146,7 @@ export function PayButton({ total, payload, disabled, disabledLabel, onCartProbl
         disabled={disabled || working}
         className="w-full rounded-full bg-ink py-4 text-sm lowercase tracking-wide text-cream transition-colors hover:bg-pink-deep disabled:cursor-not-allowed disabled:bg-muted/40"
       >
-        {disabled && disabledLabel ? disabledLabel : done ? "paid — opening your order…" : working ? "opening payment…" : `pay ${formatPaise(total)}`}
+        {disabled && disabledLabel ? disabledLabel : done ? "paid — opening your order…" : working ? "opening payment…" : `pay ${formatPaise(shown)}`}
       </button>
       {notice && <p role="status" className="mt-3 text-sm text-pink-deep">{notice}</p>}
     </div>
