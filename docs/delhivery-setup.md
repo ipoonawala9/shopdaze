@@ -16,10 +16,12 @@ links here.
 - shipments can't be created
 - the tracking poll does nothing
 
-## Settings to fill in (SQL until the admin dashboard exists)
+## Settings to fill in
 
 1. In Delhivery One, register the pickup warehouse. The exact name you give it is the `pickupLocation`.
-2. Then run this against the database (Neon SQL editor):
+2. Enter the pickup and return details in the admin console's **settings** screen (shipping). It asks for your password or a code first, and takes effect straight away. See [admin-setup.md](admin-setup.md).
+
+Fallback, if the console isn't available: run this against the database (Neon SQL editor), then restart the API or wait 5 minutes for the settings cache to expire.
 
 ```sql
 update site_settings
@@ -30,8 +32,6 @@ set value = value || '{
 }'::jsonb
 where key = 'shipping';
 ```
-
-3. Restart the API, or wait 5 minutes for the settings cache to expire.
 
 What each setting does:
 - **`originPincode`** turns on live rates. While it's null, checkout uses the flat fees.
@@ -76,7 +76,7 @@ When Delhivery times out or errors while creating a shipment, Delhivery may stil
 shipment is marked failed with that message.
 
 Before trying again, search Delhivery One for the order number:
-- **If it's there**, record its waybill with `ShipmentService.recordExisting(orderNumber, waybill)`. Plan 4's admin adds a button for this. Creating it again could make a second waybill or be refused as a duplicate.
+- **If it's there**, open the order in the admin console and use **record an existing waybill**, pasting the waybill from Delhivery One. Creating it again could make a second waybill or be refused as a duplicate.
 - **If it isn't there**, create the shipment again.
 
 ## Go-live checklist
