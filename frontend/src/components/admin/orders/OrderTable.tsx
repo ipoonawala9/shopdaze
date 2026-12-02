@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { useAdminFetch } from "@/lib/admin/api";
@@ -54,8 +55,14 @@ type Filters = { q: string; from: string; to: string; unpaid: boolean };
  * searchable by number, email or name, with a date range. "book a pickup" sits on top.
  */
 export function OrdersScreen() {
+  const tab = useSearchParams().get("tab");
+  // keyed, so following a link to another tab while the screen is open switches to it
+  return <Orders key={tab ?? ""} initialTab={tab === "needs-attention" ? "NEEDS_ATTENTION" : tab === "all" ? "ALL" : "TO_PACK"} />;
+}
+
+function Orders({ initialTab }: { initialTab: Tab }) {
   const adminFetch = useAdminFetch();
-  const [tab, setTab] = useState<Tab>("TO_PACK");
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [toPack, setToPack] = useState<AdminOrderRow[] | null>(null);
   const [data, setData] = useState<PageResult<AdminOrderRow> | null>(null);
   const [filters, setFilters] = useState<Filters>({ q: "", from: "", to: "", unpaid: false });

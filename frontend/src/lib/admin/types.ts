@@ -92,3 +92,73 @@ export type AdminExchangeRow = {
   id: string; orderNumber: string; customerName: string; productName: string; fromSize: string; toSize: string; qty: number;
   reason: string; photoUrls: string[]; status: ExchangeStatus; createdAt: string; replacementNumber: string | null;
 };
+
+/* ---- overview (`/api/admin/overview`) ---- */
+
+/** One revenue window (India calendar days). Net is gross minus refunded, worked out here. */
+export type RevenueWindow = { grossPaise: number; refundedPaise: number; orders: number };
+export type Overview = {
+  revenue: { today: RevenueWindow; last7Days: RevenueWindow; last30Days: RevenueWindow };
+  ordersByStatus: Record<string, number>;
+  toPack: number; needsAttention: number; exchangesWaiting: number; pendingRefunds: number;
+  lowStock: { productName: string; slug: string; size: string; free: number }[];
+  topProducts: { name: string; slug: string; qty: number; revenuePaise: number }[];
+};
+
+/* ---- customers (`/api/admin/customers`) ---- */
+
+export type CustomerStatus = "ACTIVE" | "DISABLED";
+export type AdminCustomerRow = {
+  id: string; fullName: string; email: string; status: CustomerStatus | string; verified: boolean; createdAt: string; orderCount: number;
+  spentPaise: number;
+};
+export type AdminCustomerProfile = AdminCustomerRow & { phone: string | null };
+export type AdminAddress = {
+  id: string; name: string; phone: string; line1: string; line2: string | null; city: string; state: string; pincode: string; isDefault: boolean;
+};
+export type AdminCustomerDetail = { profile: AdminCustomerProfile; addresses: AdminAddress[]; orders: AdminOrderRow[] };
+
+/* ---- content (`/api/admin/content`, `/home`, `/categories`, `/settings`) ---- */
+
+export type ContentRow = { key: string; title: string; updatedAt: string };
+/** `updatedAt` goes back verbatim as `expectedUpdatedAt`. */
+export type SitePage = { key: string; title: string; bodyMarkdown: string; updatedAt: string };
+
+export type AdminCta = { label: string | null; href: string | null };
+export type AdminHeroSlide = {
+  mediaKind: MediaKind; mediaUrl: string | null; mobileMediaUrl: string | null; posterUrl: string | null; alt: string | null;
+  eyebrow: string | null; headline: string | null; headlineAccent: string | null; primaryCta: AdminCta | null; secondaryCta: AdminCta | null;
+};
+export type HomeSettings = { announcement: { enabled: boolean; text: string | null }; heroSlides: AdminHeroSlide[] };
+
+/** What `/api/admin/uploads/verify` hands back: the address to store and, for a video, its still frame. */
+export type VerifiedMedia = { url: string; posterUrl: string | null };
+
+export type AdminCategory = { id: string; slug: string; name: string; imageUrl: string | null; sortOrder: number };
+
+/** Fees in paise; a null threshold means no free shipping. */
+export type ShippingSettings = {
+  standardFeePaise: number; expressFeePaise: number; freeShippingThresholdPaise: number | null; markupPaise: number;
+  originPincode: string | null; pickupLocation: string | null; returnAddress: string | null;
+  packageLengthCm: number; packageBreadthCm: number; packageHeightCm: number;
+};
+export type BusinessSettings = {
+  legalName: string | null; registeredAddress: string | null; gstEnabled: boolean; gstin: string | null; registrationLine: string | null;
+};
+export type AdminSettings = { shipping: ShippingSettings; business: BusinessSettings };
+
+/* ---- admins (`/api/admin/admins`) ---- */
+
+export type AdminAccount = {
+  id: string; email: string; fullName: string | null; status: "ACTIVE" | "DISABLED" | string; mfaEnabled: boolean; lastSeenAt: string | null;
+  createdAt: string;
+};
+export type PendingInvite = { id: string; email: string; createdAt: string; expiresAt: string };
+export type AdminList = { admins: AdminAccount[]; invites: PendingInvite[] };
+
+/* ---- audit log (`/api/admin/audit`, 50 per page) ---- */
+
+export type AuditEntry = {
+  id: number; at: string; actorId: string | null; actorEmail: string | null; action: string; entity: string; entityId: string | null;
+  before: unknown; after: unknown; ip: string | null;
+};

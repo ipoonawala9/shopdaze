@@ -48,3 +48,14 @@ export function todayInIndia(now: Date = new Date()): string {
 export function parseTags(input: string): string[] {
   return [...new Set(input.split(/[,\s]+/).map((t) => t.trim().toLowerCase()).filter(Boolean))];
 }
+
+const stamp = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit",
+});
+
+/** "1 dec 2026, 3:45:12 pm" in India time, for the audit log. */
+export function formatStamp(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : stamp.format(d).toLowerCase();
+}
