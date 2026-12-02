@@ -34,3 +34,9 @@ export function joinPhone(iso: string, national: string): string | null {
 export function isPhone(e164: string): boolean {
   return e164.startsWith("+91") ? /^\+91[6-9]\d{9}$/.test(e164) : /^\+[1-9]\d{6,14}$/.test(e164);
 }
+
+/** The 10-digit part of a +91 number, for a delivery address; "" for any other country. */
+export function indianNational(e164: string): string {
+  const { iso, national } = splitPhone(e164);
+  return e164.startsWith("+") && iso === "IN" ? national : "";
+}

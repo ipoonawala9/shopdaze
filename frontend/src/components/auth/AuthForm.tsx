@@ -3,13 +3,18 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, useState } from "react";
+import { addressBody, EMPTY_ADDRESS, type AddressDraft, validateAddress } from "@/components/account/AddressFields";
 import { PhoneField } from "@/components/ui/PhoneField";
 import { Field, FormError } from "@/components/ui/Field";
 import { ApiError, apiFetch } from "@/lib/api";
 import { safeNext } from "@/lib/auth";
-import { isPhone } from "@/lib/phone";
+import { indianNational, isPhone } from "@/lib/phone";
 import { syncAfterLogin } from "@/lib/cart-sync";
 import { useAuth } from "./AuthProvider";
+import { SignupAddress } from "./SignupAddress";
+
+/** True while the opened address section holds nothing but what we prefilled. */
+const untouched = (a: AddressDraft) => ![a.line1, a.line2, a.city, a.state, a.pincode].some((v) => v.trim());
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
@@ -18,6 +23,9 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const [form, setForm] = useState({ fullName: "", email: "", phone: "", password: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [address, setAddress] = useState<AddressDraft | null>(null);
+  const [addressErrors, setAddressErrors] = useState<Record<string, string>>({});
+  const [addressFailed, setAddressFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const signup = mode === "signup";
   const next = safeNext(params.get("next"));
@@ -32,6 +40,11 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       setErrors({ phone: "enter a valid mobile number with its country code" });
       return;
     }
+    const delivery = signup && address && !untouched(address)
+      ? { ...address, name: address.name.trim() || form.fullName, phone: address.phone.trim() || indianNational(form.phone) } : null;
+    const wrong = delivery ? validateAddress(delivery) : {};
+    setAddressErrors(wrong);
+    if (Object.keys(wrong).length) return;
     setBusy(true);
     try {
       await apiFetch(signup ? "/api/auth/signup" : "/api/auth/login", {
@@ -39,6 +52,14 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       });
       await refresh();
       await syncAfterLogin().catch(() => {}); // bring this device's bag and the account's bag together; never blocks login
+      if (delivery) {
+        try {
+          await apiFetch("/api/account/addresses", { json: { ...addressBody(delivery), isDefault: true } });
+        } catch {
+          setAddressFailed(true); // the account exists; only the address is missing
+          return;
+        }
+      }
       router.push(next);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -57,6 +78,15 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
     }
   }
 
+  if (addressFailed) {
+    return (
+      <p role="status" className="rounded-2xl bg-blush px-4 py-3 text-sm">
+        your account is ready — we couldn&apos;t save the address. <Link href="/account/addresses" className="underline underline-offset-4">add it here</Link> or{" "}
+        <Link href={next} className="underline underline-offset-4">carry on</Link>.
+      </p>
+    );
+  }
+
   return (
     <form onSubmit={submit} className="space-y-4" noValidate>
       <FormError message={formError} />
@@ -66,6 +96,11 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         onChange={(phone) => setForm((f) => ({ ...f, phone }))} />}
       <Field id="password" label="password" type="password" autoComplete={signup ? "new-password" : "current-password"} required maxLength={128}
         value={form.password} onChange={set("password")} error={errors.password} hint={signup ? "at least 10 characters" : undefined} />
+      {signup && (
+        <SignupAddress draft={address} errors={addressErrors}
+          onOpen={() => setAddress({ ...EMPTY_ADDRESS, name: form.fullName, phone: indianNational(form.phone) })}
+          onChange={(update) => setAddress((a) => update(a ?? EMPTY_ADDRESS))} />
+      )}
       {!signup && (
         <p className="text-right text-sm"><Link href="/forgot-password" className="underline underline-offset-4 hover:text-pink-deep">forgot password?</Link></p>
       )}
