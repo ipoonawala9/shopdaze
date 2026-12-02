@@ -223,7 +223,8 @@ public class AdminOrderQuery {
             select o.number, o.created_at, o.status, o.kind, o.ship_name, o.contact_email, o.total_paise,
                    (select coalesce(sum(i.qty), 0) from order_items i where i.order_id = o.id) as item_count,
                    (select s.status from shipments s where s.order_id = o.id
-                     order by s.status not in ('FAILED', 'CANCELLED') desc, s.created_at desc limit 1) as shipment_status
+                     order by s.status not in ('FAILED', 'CANCELLED') desc, s.created_at desc limit 1) as shipment_status,
+                   exists (select 1 from refunds r where r.order_id = o.id and r.kind = 'MANUAL' and r.status = 'PENDING') as refund_pending
             from orders o""";
 
     private static AdminOrderRow row(ResultSet rs, int i) throws SQLException {
@@ -231,7 +232,7 @@ public class AdminOrderQuery {
         String shipment = rs.getString("shipment_status");
         return new AdminOrderRow(rs.getString("number"), instant(rs.getTimestamp("created_at")), status, OrderQueryService.label(status, shipment),
                 rs.getString("kind"), rs.getString("ship_name"), rs.getString("contact_email"), rs.getLong("total_paise"), rs.getInt("item_count"),
-                shipment);
+                shipment, rs.getBoolean("refund_pending"));
     }
 
     private static Instant instant(Timestamp t) {

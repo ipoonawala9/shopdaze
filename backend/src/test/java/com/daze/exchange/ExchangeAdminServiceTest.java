@@ -19,6 +19,7 @@ class ExchangeAdminServiceTest extends ExchangeTestSupport {
 
     @Autowired ExchangeAdminService admin;
     @Autowired LoggingEmailSender emails;
+    @Autowired org.springframework.transaction.support.TransactionTemplate tx;
 
     private UUID requestId;
 
@@ -87,6 +88,87 @@ class ExchangeAdminServiceTest extends ExchangeTestSupport {
         admin.approve(requestId, null);
         assertThatThrownBy(() -> admin.approve(requestId, null)).isInstanceOf(ConflictException.class)
                 .hasMessage("this exchange is already approved");
+    }
+
+    private void setOrderStatus(String status) {
+        jdbc.sql("update orders set status = :s where number = :n").param("s", status).param("n", number).update();
+    }
+
+    @Test
+    void approveOnARefundedOrderIs409() {
+        int before = stock("avocado-set", "L");
+        setOrderStatus("REFUNDED");
+        assertThatThrownBy(() -> admin.approve(requestId, null)).isInstanceOf(ConflictException.class).hasMessage("this order was refunded");
+        assertThat(requestStatus()).isEqualTo("REQUESTED");
+        assertThat(stock("avocado-set", "L")).isEqualTo(before);
+        assertThat(jdbc.sql("select count(*) from orders where exchange_of = (select id from orders where number = :n)").param("n", number)
+                .query(Long.class).single()).isZero();
+    }
+
+    @Test
+    void markReceivedOnARefundedOrderIs409() {
+        admin.approve(requestId, null);
+        setOrderStatus("REFUNDED");
+        int before = stock("avocado-set", "M");
+        assertThatThrownBy(() -> admin.markReceived(requestId)).isInstanceOf(ConflictException.class).hasMessage("this order was refunded");
+        assertThat(requestStatus()).isEqualTo("APPROVED");
+        assertThat(stock("avocado-set", "M")).isEqualTo(before);
+        // the way out: cancel the approval
+        admin.cancelApproved(requestId, "refunded instead");
+        assertThat(requestStatus()).isEqualTo("CANCELLED");
+    }
+
+    private void pendingManualRefund(long amount) {
+        jdbc.sql("""
+                        insert into refunds (order_id, razorpay_payment_id, amount_paise, reason, status, kind)
+                        select id, razorpay_payment_id, :a, 'parcel lost', 'PENDING', 'MANUAL' from orders where number = :n""")
+                .param("a", amount).param("n", number).update();
+    }
+
+    /** A full refund still waiting on Razorpay would turn an approval into a refund plus a free replacement. */
+    @Test
+    void approveWhileAFullRefundIsPendingIs409() {
+        pendingManualRefund(jdbc.sql("select total_paise from orders where number = :n").param("n", number).query(Long.class).single());
+        assertThatThrownBy(() -> admin.approve(requestId, null)).isInstanceOf(ConflictException.class).hasMessage("settle the refund first");
+        assertThat(requestStatus()).isEqualTo("REQUESTED");
+    }
+
+    @Test
+    void approveWithAPartialRefundPendingIsFine() {
+        pendingManualRefund(10000);
+        admin.approve(requestId, null);
+        admin.markReceived(requestId);
+        assertThat(requestStatus()).isEqualTo("RECEIVED");
+    }
+
+    /** Approving waits for whoever holds the original order (a refund), and then sees what they did. */
+    @Test
+    void approveWaitsForTheOrderLock() throws Exception {
+        var locked = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var refunding = pool.submit(() -> tx.executeWithoutResult(s -> {
+                jdbc.sql("select id from orders where number = :n for update").param("n", number).query(UUID.class).single();
+                locked.countDown();
+                sleep(500);
+                setOrderStatus("REFUNDED");
+            }));
+            locked.await();
+            var approving = pool.submit(() -> admin.approve(requestId, null));
+            assertThatThrownBy(approving::get).hasRootCauseInstanceOf(ConflictException.class).hasRootCauseMessage("this order was refunded");
+            refunding.get();
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(requestStatus()).isEqualTo("REQUESTED");
+    }
+
+    private static void sleep(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     @Test

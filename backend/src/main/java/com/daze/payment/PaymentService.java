@@ -120,6 +120,10 @@ public class PaymentService {
         }
         if ("REFUNDED".equals(order.status()) || "NEEDS_ATTENTION".equals(order.status())) {
             upsertPayment(orderId, paymentId, amountPaise, captured, source);
+            if ("REFUNDED".equals(order.status()) && !paymentId.equals(order.paymentId()) && !hasRefund(paymentId)) {
+                log.warn("second payment received for refunded order {}; refunding it", order.number());
+                return refundDue(orderId, paymentId, amountPaise != null ? amountPaise : order.total(), DUPLICATE_REASON, ConfirmResult.REFUNDED);
+            }
             ConfirmResult current = "REFUNDED".equals(order.status()) ? ConfirmResult.REFUNDED : ConfirmResult.NEEDS_ATTENTION;
             // A redelivery is our chance to retry a refund that failed earlier.
             return pendingRefund(paymentId)
@@ -158,6 +162,11 @@ public class PaymentService {
         return refundDue(orderId, paymentId, amountPaise != null ? amountPaise : order.total(), SOLD_OUT_REASON, ConfirmResult.REFUNDED);
     }
 
+    /** Any refund of this payment, manual or automatic, whatever came of it. */
+    private boolean hasRefund(String paymentId) {
+        return jdbc.sql("select exists (select 1 from refunds where razorpay_payment_id = :p)").param("p", paymentId).query(Boolean.class).single();
+    }
+
     private record PendingRefund(long amount, String reason) {}
 
     /**
@@ -183,6 +192,9 @@ public class PaymentService {
     /**
      * Runs after the deciding transaction commits. Returns false if Razorpay couldn't refund yet (for example the
      * payment isn't captured): the PENDING refund row stays, and the next delivery retries it.
+     *
+     * <p>Takes the order's lock first, then the refund's, as {@code RefundService} does. Razorpay is the truth: if an admin
+     * settled the refund FAILED while Razorpay was still answering, it is recorded as SUCCEEDED after all.
      */
     private boolean refund(UUID orderId, String paymentId, long amount, String reason, boolean closesOrder) {
         String refundId;
@@ -193,9 +205,10 @@ public class PaymentService {
             return false;
         }
         Boolean closed = tx.execute(status -> {
+            jdbc.sql("select id from orders where id = :id for update").param("id", orderId).query(UUID.class).single();
             int settled = jdbc.sql("""
                             update refunds set status = 'SUCCEEDED', razorpay_refund_id = :r
-                            where razorpay_payment_id = :p and status = 'PENDING' and kind = 'AUTO'""")
+                            where razorpay_payment_id = :p and status in ('PENDING', 'FAILED') and kind = 'AUTO'""")
                     .param("r", refundId).param("p", paymentId).update();
             jdbc.sql("update payments set status = 'REFUNDED', updated_at = now() where razorpay_payment_id = :p").param("p", paymentId).update();
             if (settled > 0 && closesOrder) {

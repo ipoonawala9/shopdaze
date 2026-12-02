@@ -53,7 +53,10 @@ public class ExchangeAdminService {
         String cleanNote = TextSanitizer.cleanOptional(note, "note", 300);
         Instant now = clock.instant();
         Req r = tx.execute(status -> {
-            Req req = lock(requestId, ExchangeStatus.REQUESTED);
+            Req req = lockForPaidOrder(requestId, ExchangeStatus.REQUESTED);
+            if (fullRefundPending(req.orderId())) {
+                throw new ConflictException("settle the refund first");
+            }
             inventory.take(variant(req.productId(), req.toSize()), req.qty());
             UUID replacement = jdbc.sql("""
                             insert into orders (number, user_id, status, kind, exchange_of, subtotal_paise, shipping_paise, total_paise,
@@ -112,7 +115,7 @@ public class ExchangeAdminService {
     public ExchangeView markReceived(UUID requestId, Consumer<ExchangeView> inTx) {
         Instant now = clock.instant();
         Req r = tx.execute(status -> {
-            Req req = lock(requestId, ExchangeStatus.APPROVED);
+            Req req = lockForPaidOrder(requestId, ExchangeStatus.APPROVED);
             inventory.restock(variant(req.productId(), req.fromSize()), req.qty());
             jdbc.sql("update orders set status = 'PAID', paid_at = :now, updated_at = :now where id = :rep and status = 'AWAITING_RETURN'")
                     .param("now", Timestamp.from(now)).param("rep", req.replacementId()).update();
@@ -142,6 +145,33 @@ public class ExchangeAdminService {
             return req;
         });
         return view(r, ExchangeStatus.CANCELLED, now);
+    }
+
+    /**
+     * Locks the original order, then the request (the order row always comes first, as refunds and shipments take it), and
+     * refuses unless the order is still PAID: a refunded order mustn't also get a free replacement.
+     */
+    private Req lockForPaidOrder(UUID requestId, ExchangeStatus expected) {
+        UUID orderId = jdbc.sql("select order_id from exchange_requests where id = :id").param("id", requestId).query(UUID.class)
+                .optional().orElseThrow(NotFoundException::new);
+        String orderStatus = jdbc.sql("select status from orders where id = :id for update").param("id", orderId).query(String.class).single();
+        Req req = lock(requestId, expected);
+        if (!"PAID".equals(orderStatus)) {
+            throw new ConflictException("this order was refunded");
+        }
+        return req;
+    }
+
+    /** An admin's refund is waiting on Razorpay that would complete the payment. Read under the order's lock. */
+    private boolean fullRefundPending(UUID orderId) {
+        return jdbc.sql("""
+                        select exists (select 1 from refunds r
+                          join payments p on p.razorpay_payment_id = r.razorpay_payment_id
+                          join orders o on o.id = r.order_id
+                          where r.order_id = :o and r.kind = 'MANUAL' and r.status = 'PENDING'
+                            and coalesce(p.amount_paise, o.total_paise) <= (select sum(x.amount_paise) from refunds x
+                                  where x.razorpay_payment_id = r.razorpay_payment_id and x.status in ('SUCCEEDED', 'PENDING')))""")
+                .param("o", orderId).query(Boolean.class).single();
     }
 
     private Req lock(UUID requestId, ExchangeStatus expected) {

@@ -36,7 +36,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>Three steps, so money never moves inside a database transaction: (1) under the order's row lock, check what can still
  * be refunded and record a PENDING refund; (2) call Razorpay with no transaction open; (3) record the outcome. Razorpay
  * refusing (4xx) marks it FAILED; no answer leaves it PENDING for an admin to settle after checking the Razorpay dashboard.
- * While one manual refund is pending on a payment, no other can start. Emails go after the outcome commits.
+ * While one manual refund is pending on a payment, no other can start and the order can't be shipped. A refund that would
+ * complete the payment waits while an exchange on the order is approved. Emails go after the outcome commits.
  */
 @Service
 public class RefundService {
@@ -49,6 +50,7 @@ public class RefundService {
     static final String RESTOCK_NEEDS_FULL = "putting items back in stock goes with refunding everything that's left — untick it for a partial refund";
     static final String NOT_HELD = "this order's items were never taken from stock (or were already put back) — untick restock";
     static final String SEVERAL_PAYMENTS = "this order has more than one payment — refund it from the Razorpay dashboard";
+    static final String EXCHANGE_OPEN = "cancel the exchange first";
     static final String UNCONFIRMED = "razorpay didn't confirm the refund — check the Razorpay dashboard, then settle it here";
     static final String UNRECORDED = "razorpay made the refund but we couldn't record it — check the Razorpay dashboard, then settle it here";
     static final Pattern REFUND_ID = Pattern.compile("^rfnd_[A-Za-z0-9]{6,30}$");
@@ -128,8 +130,8 @@ public class RefundService {
     }
 
     /**
-     * Records the outcome of a PENDING manual refund after an admin checked the Razorpay dashboard. SUCCEEDED needs Razorpay's
-     * refund id and applies the same success step as {@link #refund}, without calling Razorpay.
+     * Records the outcome of a PENDING refund, manual or automatic, after an admin checked the Razorpay dashboard. SUCCEEDED
+     * needs Razorpay's refund id and applies the same success step as {@link #refund}, without calling Razorpay.
      */
     public RefundView settle(UUID actor, UUID refundId, String outcome, String razorpayRefundId) {
         boolean succeeded;
@@ -149,7 +151,7 @@ public class RefundService {
             result = tx.execute(status -> {
                 Order order = lockOrder(orderIdOf(refundId));
                 Row row = lockRefund(refundId);
-                if (!"MANUAL".equals(row.kind()) || !"PENDING".equals(row.status())) {
+                if (!"PENDING".equals(row.status())) {
                     throw new ConflictException("only a pending refund can be settled");
                 }
                 Outcome o;
@@ -202,6 +204,9 @@ public class RefundService {
         long refundable = Math.max(0, payment.amount() - committed(payment.id()));
         if (amount < MIN_PAISE || amount > refundable) {
             throw new BadRequestException("you can refund between ₹1 and " + Money.format(refundable));
+        }
+        if (amount == refundable && exchangeApproved(order.id())) {
+            throw new ConflictException(EXCHANGE_OPEN); // or the customer gets the money and a free replacement
         }
         if (restock) {
             if (!"PAID".equals(order.status())) {
@@ -267,6 +272,17 @@ public class RefundService {
                 .param("p", paymentId).query(Long.class).single();
     }
 
+    /** Read under the order's lock, which approving an exchange takes too. */
+    private boolean exchangeApproved(UUID orderId) {
+        return jdbc.sql("select exists (select 1 from exchange_requests where order_id = :o and status = 'APPROVED')")
+                .param("o", orderId).query(Boolean.class).single();
+    }
+
+    private boolean noShipment(UUID orderId) {
+        return !jdbc.sql("select exists (select 1 from shipments where order_id = :o and status not in ('FAILED', 'CANCELLED'))")
+                .param("o", orderId).query(Boolean.class).single();
+    }
+
     /** No live shipment, or one still waiting for pickup. */
     private boolean parcelStillHere(UUID orderId) {
         return jdbc.sql("select status from shipments where order_id = :o and status not in ('FAILED', 'CANCELLED')")
@@ -279,6 +295,12 @@ public class RefundService {
      * Marks the (locked) refund SUCCEEDED. When the payment is now fully refunded the order and payment become REFUNDED,
      * and the lines go back in stock if the admin asked, the order still held them (PAID) and the parcel still hasn't left.
      * Caller holds the order lock ({@code order} is its state before this change).
+     *
+     * <p>A refund of a payment that isn't a PAID order's own (a duplicate payment) never touches the order. As with the
+     * automatic path, an automatic refund emails the customer only when it closes a sold-out (NEEDS_ATTENTION) order.
+     *
+     * <p>A refund that was settled FAILED no longer held shipping back, so a live shipment may have been made since: then
+     * nothing goes back in stock. (While it is PENDING no shipment can be created.)
      *
      * <p>Razorpay is the truth: if an admin settled the refund FAILED while Razorpay was still answering and Razorpay then
      * confirms it, the refund is recorded as SUCCEEDED after all (so the amount can't be refunded twice) and a warning logged.
@@ -303,23 +325,29 @@ public class RefundService {
                 .param("p", row.paymentId()).query(Long.class).single();
         long refunded = jdbc.sql("select coalesce(sum(amount_paise), 0) from refunds where razorpay_payment_id = :p and status = 'SUCCEEDED'")
                 .param("p", row.paymentId()).query(Long.class).single();
-        boolean full = refunded >= paid;
-        if (full) {
-            Timestamp now = Timestamp.from(clock.instant());
-            jdbc.sql("update orders set status = 'REFUNDED', updated_at = :now where id = :id and status in ('PAID', 'NEEDS_ATTENTION')")
-                    .param("now", now).param("id", row.orderId()).update();
+        boolean paidBack = refunded >= paid;
+        boolean duplicate = "PAID".equals(order.status()) && !row.paymentId().equals(order.paymentId());
+        boolean full = paidBack && !duplicate;
+        Timestamp now = Timestamp.from(clock.instant());
+        if (paidBack) {
             jdbc.sql("update payments set status = 'REFUNDED', updated_at = :now where razorpay_payment_id = :p")
                     .param("now", now).param("p", row.paymentId()).update();
+        }
+        if (full) {
+            jdbc.sql("update orders set status = 'REFUNDED', updated_at = :now where id = :id and status in ('PAID', 'NEEDS_ATTENTION')")
+                    .param("now", now).param("id", row.orderId()).update();
             if (row.restock() && "PAID".equals(order.status())) {
-                if (parcelStillHere(row.orderId())) {
+                boolean here = "FAILED".equals(row.status()) ? noShipment(row.orderId()) : parcelStillHere(row.orderId());
+                if (here) {
                     restockLines(row.orderId());
                 } else {
-                    // Settled after the parcel was picked up: the items come back through the return instead.
-                    log.warn("refund settled after pickup; items not restocked");
+                    // Picked up, or shipped after the refund was settled as failed: the items come back through the return.
+                    log.warn("refund on order {} confirmed after it was shipped; items not restocked", order.number());
                 }
             }
         }
-        return new Outcome(withStatus(row, "SUCCEEDED", razorpayRefundId), row.orderId(), true, full, row.amount(), row.reason());
+        boolean tellCustomer = "MANUAL".equals(row.kind()) || (full && "NEEDS_ATTENTION".equals(order.status()));
+        return new Outcome(withStatus(row, "SUCCEEDED", razorpayRefundId), row.orderId(), tellCustomer, full, row.amount(), row.reason());
     }
 
     private void restockLines(UUID orderId) {

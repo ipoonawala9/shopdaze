@@ -61,6 +61,46 @@ class ShipmentAdminApiTest extends AdminOrdersTestSupport {
     }
 
     @Test
+    void pendingManualRefundBlocksShipping() throws Exception {
+        Paid p = paidOrder("avocado-set", "S", 1);
+        stepUp(admin, ADMIN_PASSWORD);
+        razorpay.failNext.set(true);
+        refund(p.number(), 10000, "late dispatch", false).andExpect(status().isServiceUnavailable());
+        String path = "/api/admin/orders/" + p.number() + "/shipment";
+        admin.post(path, Map.of()).andExpect(status().isConflict()).andExpect(jsonPath("$.detail").value("settle the refund first"));
+        admin.post(path + "/record", Map.of("waybill", "WB5551112223")).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("settle the refund first"));
+        assertThat(jdbc.sql("select count(*) from shipments s join orders o on o.id = s.order_id where o.number = :n").param("n", p.number())
+                .query(Long.class).single()).isZero();
+        assertThat(delhivery.createCalls.get()).isZero();
+        assertThat(audits(Actions.SHIPMENT_RECORDED, p.number())).isZero();
+        // the to-pack queue and the lists say so
+        assertThat(toPackRow(p.number()).path("refundPending").asBoolean()).isTrue();
+        String id = detail(p.number()).path("refunds").get(0).path("id").asString();
+        admin.post("/api/admin/refunds/" + id + "/settle", Map.of("outcome", "FAILED")).andExpect(status().isOk());
+        assertThat(toPackRow(p.number()).path("refundPending").asBoolean()).isFalse();
+        admin.post(path, Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("MANIFESTED"));
+    }
+
+    @Test
+    void pendingAutomaticRefundDoesNotBlockShipping() throws Exception {
+        Paid p = paidOrder("avocado-set", "S", 1);
+        jdbc.sql("""
+                        insert into refunds (order_id, razorpay_payment_id, amount_paise, reason, status, kind)
+                        select id, 'pay_dup_' || number, total_paise, 'duplicate payment', 'PENDING', 'AUTO' from orders where number = :n""")
+                .param("n", p.number()).update();
+        assertThat(toPackRow(p.number()).path("refundPending").asBoolean()).isFalse();
+        admin.post("/api/admin/orders/" + p.number() + "/shipment", Map.of()).andExpect(status().isOk());
+    }
+
+    private JsonNode toPackRow(String number) throws Exception {
+        for (JsonNode row : body(admin.get("/api/admin/orders/to-pack"))) {
+            if (number.equals(row.path("number").asString())) return row;
+        }
+        throw new AssertionError(number + " isn't in the to-pack queue");
+    }
+
+    @Test
     void cancelManifestedOnly() throws Exception {
         Paid p = paidOrder("lemonade-set", "M", 1);
         String path = "/api/admin/orders/" + p.number() + "/shipment";

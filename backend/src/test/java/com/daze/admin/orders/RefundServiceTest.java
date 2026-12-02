@@ -1,12 +1,14 @@
 package com.daze.admin.orders;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.daze.audit.AuditService.Actions;
 import com.daze.common.ApiException;
+import com.daze.common.ConflictException;
 import com.daze.common.Money;
 import com.daze.email.EmailMessage;
 import com.daze.payment.RazorpaySignatures;
@@ -379,6 +381,193 @@ class RefundServiceTest extends AdminOrdersTestSupport {
         assertThat(paymentStatus(p.number())).isEqualTo("REFUNDED");
         assertThat(detail(p.number()).path("refundablePaise").asLong()).isZero();
         assertThat(emails.count(p.email(), "we've refunded your")).isEqualTo(1);
+    }
+
+    /** A refund that Razorpay is still answering when an admin settles it as failed and then ships the order. */
+    @Test
+    void lateSuccessDoesNotRestockAnOrderShippedMeanwhile() throws Exception {
+        Paid p = paidOrder("lemonade-set", "XS", 1);
+        int held = Fixtures.stock(jdbc, "lemonade-set", "XS");
+        razorpay.refundDelayMs = 1500;
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            Future<com.daze.admin.orders.dto.RefundView> inFlight =
+                    pool.submit(() -> refunds.refund(actor, p.number(), p.amount(), "customer cancelled", true));
+            UUID id = null;
+            for (int i = 0; i < 100 && id == null; i++) {
+                id = jdbc.sql("select r.id from refunds r join orders o on o.id = r.order_id where o.number = :n and r.status = 'PENDING'")
+                        .param("n", p.number()).query(UUID.class).optional().orElse(null);
+                if (id == null) Thread.sleep(10);
+            }
+            assertThat(id).isNotNull();
+            // while it's pending the order can't ship, so no shipment can appear between the request and the outcome
+            assertThatThrownBy(() -> shipments.create(p.number())).isInstanceOf(ConflictException.class).hasMessage("settle the refund first");
+            refunds.settle(actor, id, "FAILED", null);
+            shipments.create(p.number());
+            assertThat(inFlight.get(10, java.util.concurrent.TimeUnit.SECONDS).status()).isEqualTo("SUCCEEDED");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(orderStatus(p.number())).isEqualTo("REFUNDED");
+        assertThat(Fixtures.stock(jdbc, "lemonade-set", "XS")).isEqualTo(held);
+    }
+
+    @Test
+    void fullRefundWaitsForAnApprovedExchange() throws Exception {
+        Paid p = paidOrder("avocado-set", "M", 1);
+        tracker.apply(Shipping.delivered(shipments.create(p.number()).waybill(), clock.instant()));
+        String itemId = json.readTree(p.customer().get("/api/account/orders/" + p.number()).andReturn().getResponse().getContentAsString())
+                .path("items").get(0).path("id").asString();
+        UUID exchange = UUID.fromString(body(p.customer().post("/api/account/orders/" + p.number() + "/exchanges",
+                Map.of("itemId", itemId, "size", "L", "qty", 1, "reason", "a little tight")).andExpect(status().isCreated())).path("id").asString());
+        admin.post("/api/admin/exchanges/" + exchange + "/approve", Map.of()).andExpect(status().isOk());
+        stepUp(admin, ADMIN_PASSWORD);
+        refund(p.number(), p.amount(), "changed their mind", false).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("cancel the exchange first"));
+        assertThat(refundRows(p.number())).isZero();
+        assertThat(razorpay.refundCalls.get()).isZero();
+        // a partial refund is fine; the one that would complete the payment is not
+        refund(p.number(), 10000, "goodwill", false).andExpect(status().isCreated());
+        refund(p.number(), p.amount() - 10000, "the rest", false).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("cancel the exchange first"));
+        admin.post("/api/admin/exchanges/" + exchange + "/cancel", Map.of("reason", "refunding instead")).andExpect(status().isOk());
+        refund(p.number(), p.amount() - 10000, "the rest", false).andExpect(status().isCreated());
+        assertThat(orderStatus(p.number())).isEqualTo("REFUNDED");
+    }
+
+    private UUID autoRefund(String paymentId) {
+        return jdbc.sql("select id from refunds where razorpay_payment_id = :p and kind = 'AUTO'").param("p", paymentId).query(UUID.class).single();
+    }
+
+    /** A duplicate payment on a paid order whose automatic refund failed at Razorpay. */
+    private UUID pendingDuplicate(TestClient c, Checkouts.Placed placed, String second) throws Exception {
+        Checkouts.pay(c, placed);
+        razorpay.failNext.set(true);
+        webhook(capturedEvent(second, placed.razorpayOrderId(), placed.amount()), "evt_d_" + second).andExpect(status().isInternalServerError());
+        return autoRefund(second);
+    }
+
+    @Test
+    void settlingADuplicatePaymentsRefundLeavesThePaidOrderAlone() throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, "cherry-berry-top", "S", 1);
+        String second = newPaymentId();
+        UUID id = pendingDuplicate(c, placed, second);
+        stepUp(admin, ADMIN_PASSWORD);
+        long refundedEmails = emails.count(Checkouts.email(c, json), "refunded");
+        admin.post("/api/admin/refunds/" + id + "/settle", Map.of("outcome", "SUCCEEDED", "razorpayRefundId", "rfnd_Dup" + second.substring(4, 12)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUCCEEDED"));
+        assertThat(refundStatus(id)).isEqualTo("SUCCEEDED");
+        assertThat(paymentStatusOf(second)).isEqualTo("REFUNDED");
+        assertThat(orderStatus(placed.number())).isEqualTo("PAID");
+        assertThat(paymentStatus(placed.number())).isEqualTo("AUTHORIZED"); // the order's own payment is untouched
+        assertThat(emails.count(Checkouts.email(c, json), "refunded")).isEqualTo(refundedEmails);
+        assertThat(detail(placed.number()).path("refundablePaise").asLong()).isEqualTo(placed.amount());
+        assertThat(audits(Actions.REFUND_SETTLED, placed.number())).isEqualTo(1);
+    }
+
+    @Test
+    void settlingAnAutomaticRefundNeedsStepUp() throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, "cherry-berry-top", "M", 1);
+        UUID id = pendingDuplicate(c, placed, newPaymentId());
+        admin.post("/api/admin/refunds/" + id + "/settle", Map.of("outcome", "FAILED"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("STEP_UP_REQUIRED"));
+        assertThat(refundStatus(id)).isEqualTo("PENDING");
+    }
+
+    /** Paid for a size that had sold out, and the automatic refund didn't get through. */
+    private record SoldOut(String number, String paymentId, UUID refundId, long amount, String email) {}
+
+    private SoldOut soldOutOrder(String slug, String size) throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, slug, size, 1);
+        jdbc.sql("update product_variants set stock = 0 where id = :v").param("v", Fixtures.variant(jdbc, slug, size)).update();
+        String pay = newPaymentId();
+        razorpay.failNext.set(true);
+        webhook(capturedEvent(pay, placed.razorpayOrderId(), placed.amount()), "evt_s_" + pay).andExpect(status().isInternalServerError());
+        assertThat(orderStatus(placed.number())).isEqualTo("NEEDS_ATTENTION");
+        return new SoldOut(placed.number(), pay, autoRefund(pay), placed.amount(), Checkouts.email(c, json));
+    }
+
+    @Test
+    void settlingASoldOutRefundCompletesTheOrder() throws Exception {
+        SoldOut o = soldOutOrder("rosie-sip-mini-dress", "L");
+        stepUp(admin, ADMIN_PASSWORD);
+        admin.post("/api/admin/refunds/" + o.refundId() + "/settle", Map.of("outcome", "SUCCEEDED", "razorpayRefundId", "rfnd_Sold" + o.paymentId().substring(4, 12)))
+                .andExpect(status().isOk());
+        assertThat(orderStatus(o.number())).isEqualTo("REFUNDED");
+        assertThat(paymentStatusOf(o.paymentId())).isEqualTo("REFUNDED");
+        assertThat(emails.count(o.email(), "we've refunded your")).isEqualTo(1);
+        assertThat(Fixtures.stock(jdbc, "rosie-sip-mini-dress", "L")).isZero();
+        assertThat(razorpay.refundCalls.get()).isEqualTo(1);
+    }
+
+    @Test
+    void settlingAnAutomaticRefundFailedFreesTheAmount() throws Exception {
+        SoldOut o = soldOutOrder("rosie-sip-mini-dress", "XS");
+        assertThat(detail(o.number()).path("refundablePaise").asLong()).isZero();
+        stepUp(admin, ADMIN_PASSWORD);
+        admin.post("/api/admin/refunds/" + o.refundId() + "/settle", Map.of("outcome", "FAILED")).andExpect(status().isOk());
+        assertThat(detail(o.number()).path("refundablePaise").asLong()).isEqualTo(o.amount());
+        refund(o.number(), o.amount(), "we couldn't send your size", false).andExpect(status().isCreated());
+        assertThat(orderStatus(o.number())).isEqualTo("REFUNDED");
+        assertThat(razorpay.refundedPayments.stream().filter(o.paymentId()::equals).count()).isEqualTo(1);
+    }
+
+    /** An admin settles an automatic refund as failed while Razorpay is still answering, and Razorpay then makes it. */
+    @Test
+    void lateAutomaticSuccessIsRecordedAfterAFailedSettle() throws Exception {
+        SoldOut o = soldOutOrder("pina-colada-pants", "S");
+        razorpay.refundDelayMs = 1000;
+        String redelivery = capturedEvent(o.paymentId(), jdbc.sql("select razorpay_order_id from orders where number = :n")
+                .param("n", o.number()).query(String.class).single(), o.amount());
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            int calls = razorpay.refundCalls.get();
+            var inFlight = pool.submit(() -> webhook(redelivery, "evt_s_" + o.paymentId()));
+            for (int i = 0; i < 100 && razorpay.refundCalls.get() == calls; i++) Thread.sleep(10);
+            refunds.settle(actor, o.refundId(), "FAILED", null);
+            inFlight.get(10, java.util.concurrent.TimeUnit.SECONDS).andExpect(status().isOk());
+        } finally {
+            pool.shutdownNow();
+        }
+        assertThat(refundStatus(o.refundId())).isEqualTo("SUCCEEDED");
+        assertThat(orderStatus(o.number())).isEqualTo("REFUNDED");
+        assertThat(detail(o.number()).path("refundablePaise").asLong()).isZero();
+        assertThat(emails.count(o.email(), "we've refunded your")).isEqualTo(1);
+    }
+
+    @Test
+    void secondPaymentOnAManuallyRefundedOrderIsRefunded() throws Exception {
+        TestClient c = verified();
+        var placed = Checkouts.place(c, json, "lemonade-set", "M", 1);
+        Checkouts.pay(c, placed);
+        String own = jdbc.sql("select razorpay_payment_id from orders where number = :n").param("n", placed.number()).query(String.class).single();
+        stepUp(admin, ADMIN_PASSWORD);
+        refund(placed.number(), placed.amount(), "customer cancelled", false).andExpect(status().isCreated());
+        assertThat(orderStatus(placed.number())).isEqualTo("REFUNDED");
+        String second = newPaymentId();
+        webhook(capturedEvent(second, placed.razorpayOrderId(), placed.amount()), "evt_r_" + second).andExpect(status().isOk());
+        webhook(capturedEvent(second, placed.razorpayOrderId(), placed.amount()), "evt_r2_" + second).andExpect(status().isOk());
+        assertThat(razorpay.refundedPayments.stream().filter(second::equals).count()).isEqualTo(1);
+        assertThat(jdbc.sql("select kind || ':' || status || ':' || reason from refunds where razorpay_payment_id = :p").param("p", second)
+                .query(String.class).list()).containsExactly("AUTO:SUCCEEDED:duplicate payment for an order that was already paid");
+        // a late webhook for the order's own payment refunds nothing more
+        webhook(capturedEvent(own, placed.razorpayOrderId(), placed.amount()), "evt_r3_" + own).andExpect(status().isOk());
+        assertThat(razorpay.refundedPayments.stream().filter(own::equals).count()).isEqualTo(1);
+        assertThat(orderStatus(placed.number())).isEqualTo("REFUNDED");
+    }
+
+    /** The only payment on a refunded order that never became paid already has its refund row: nothing more goes back. */
+    @Test
+    void refundedMismatchPaymentIsNotRefundedAgain() throws Exception {
+        Mismatch m = amountMismatchOrder("cherry-berry-top", "L");
+        stepUp(admin, ADMIN_PASSWORD);
+        refund(m.number(), m.captured(), "we couldn't match your payment", false).andExpect(status().isCreated());
+        String rzOrder = jdbc.sql("select razorpay_order_id from orders where number = :n").param("n", m.number()).query(String.class).single();
+        webhook(capturedEvent(m.paymentId(), rzOrder, m.captured()), "evt_again_" + m.paymentId()).andExpect(status().isOk());
+        assertThat(razorpay.refundedPayments.stream().filter(m.paymentId()::equals).count()).isEqualTo(1);
     }
 
     @Test

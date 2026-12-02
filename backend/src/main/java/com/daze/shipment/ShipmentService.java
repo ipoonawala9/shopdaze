@@ -72,6 +72,7 @@ public class ShipmentService {
             if (!"PAID".equals(order.status())) {
                 throw new ConflictException("only paid orders can be shipped");
             }
+            refuseWhileRefundPending(order.id());
             Optional<Live> live = liveShipment(order.id(), true);
             if (live.isPresent()) {
                 Live l = live.get();
@@ -126,7 +127,7 @@ public class ShipmentService {
 
     /**
      * Records a waybill that already exists in Delhivery One (e.g. after an unconfirmed create) without
-     * calling Delhivery again. The order must be paid and have no live shipment.
+     * calling Delhivery again. The order must be paid, have no manual refund pending and no live shipment.
      */
     public ShipmentView recordExisting(String orderNumber, String waybill) {
         String wb = waybill == null ? "" : waybill.strip();
@@ -142,6 +143,7 @@ public class ShipmentService {
             if (!"PAID".equals(order.status())) {
                 throw new ConflictException("only paid orders can be shipped");
             }
+            refuseWhileRefundPending(order.id());
             if (liveShipment(order.id(), true).isPresent()) {
                 throw new ConflictException("this order already has a shipment");
             }
@@ -222,6 +224,19 @@ public class ShipmentService {
                 .param("n", orderNumber)
                 .query((rs, i) -> new ShipmentView(orderNumber, rs.getString("status"), rs.getString("waybill"), rs.getString("failure_reason")))
                 .optional();
+    }
+
+    /**
+     * An admin's refund still waiting on Razorpay may turn the order REFUNDED, so it's settled before the parcel goes. The
+     * caller holds the order's row lock, which a refund request takes too, so the two can't cross. Automatic refunds
+     * (of a duplicate payment) don't concern a paid order.
+     */
+    private void refuseWhileRefundPending(UUID orderId) {
+        boolean pending = jdbc.sql("select exists (select 1 from refunds where order_id = :o and kind = 'MANUAL' and status = 'PENDING')")
+                .param("o", orderId).query(Boolean.class).single();
+        if (pending) {
+            throw new ConflictException("settle the refund first");
+        }
     }
 
     private Optional<Live> liveShipment(UUID orderId, boolean lock) {
