@@ -43,9 +43,9 @@ class AdminOrdersController {
 
     @GetMapping("/orders")
     PageResult<AdminOrderRow> list(@RequestParam(required = false) String status, @RequestParam(required = false) String kind,
-            @RequestParam(required = false) String q, @RequestParam(required = false) String from, @RequestParam(required = false) String to,
+            @RequestParam(required = false) String refund, @RequestParam(required = false) String q, @RequestParam(required = false) String from, @RequestParam(required = false) String to,
             @RequestParam(defaultValue = "0") int page) {
-        return orders.list(status, kind, q, from, to, page);
+        return orders.list(status, kind, refund, q, from, to, page);
     }
 
     @GetMapping("/orders/to-pack")

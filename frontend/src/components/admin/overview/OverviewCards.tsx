@@ -77,7 +77,7 @@ export function OverviewCards({ overview }: { overview: Overview }) {
         <Attention count={o.toPack} label="to pack" href="/orders" done="every paid order has a shipment" />
         <Attention count={o.needsAttention} label="needs attention" href="/orders?tab=needs-attention" done="nothing stuck" />
         <Attention count={o.exchangesWaiting} label="exchanges waiting" href="/exchanges" done="no requests waiting" />
-        <Attention count={o.pendingRefunds} label="pending refunds" href="/audit?action=REFUND_REQUESTED" done="none to settle" />
+        <Attention count={o.pendingRefunds} label="pending refunds" href="/orders?tab=pending-refunds" done="none to settle" />
       </nav>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">

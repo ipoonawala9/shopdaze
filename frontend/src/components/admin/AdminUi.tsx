@@ -86,6 +86,16 @@ export function Panel({ title, aside, children, className = "", id }: { title: s
   );
 }
 
+/** Someone else saved first (a 409): the only way on is to load the latest, which drops the edits here. */
+export function StaleNotice({ what, onReload }: { what: string; onReload: () => void }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-sm text-pink-deep">
+      <span>{what}. reloading shows the latest and drops your edits here.</span>
+      <AdminButton variant="secondary" onClick={onReload}>reload</AdminButton>
+    </div>
+  );
+}
+
 /** Quiet inline confirmation that something saved. */
 export function Saved({ children = "saved" }: { children?: ReactNode }) {
   return <span role="status" className="text-xs lowercase text-[#355a30]">{children}</span>;

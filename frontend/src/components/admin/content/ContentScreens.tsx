@@ -120,7 +120,7 @@ export function HomeScreen() {
         home page
       </PageTitle>
       <ListState loading={!home && !error} error={error} onRetry={() => { setError(null); setAttempt((n) => n + 1); }} />
-      {home && <HomeEditor home={home} onSaved={() => {}} />}
+      {home && <HomeEditor home={home} onSaved={() => {}} onReload={() => { setHome(null); setAttempt((n) => n + 1); }} />}
     </div>
   );
 }

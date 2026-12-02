@@ -13,6 +13,7 @@ import { BusinessSettingsForm } from "./BusinessSettingsForm";
 
 const business = (): BusinessSettings => ({
   legalName: "Dazé Clothing LLP", registeredAddress: "12 Linking Rd\nMumbai", gstEnabled: false, gstin: null, registrationLine: "LLPIN AAA-1234",
+  updatedAt: "2026-12-01T10:15:30.123456Z",
 });
 
 describe("BusinessSettingsForm", () => {
@@ -24,7 +25,7 @@ describe("BusinessSettingsForm", () => {
   it("gstToggleDisabled", async () => {
     const user = userEvent.setup();
     const fetchMock = routeFetch({ "PUT /api/admin/settings/business": (_u, init) => json(200, JSON.parse(String(init.body))) });
-    renderAdmin(<BusinessSettingsForm business={business()} onSaved={vi.fn()} />);
+    renderAdmin(<BusinessSettingsForm business={business()} onSaved={vi.fn()} onReload={vi.fn()} />);
 
     const gst = screen.getByRole("checkbox", { name: /charge GST/i });
     expect(gst).toBeDisabled();
@@ -35,6 +36,7 @@ describe("BusinessSettingsForm", () => {
     await user.click(screen.getByRole("button", { name: "save business details" }));
     expect(sent(fetchMock, "PUT", "/api/admin/settings/business")).toEqual([{
       legalName: "Dazé Clothing LLP", registeredAddress: "12 Linking Rd\nMumbai", registrationLine: "LLPIN AAA-1234", gstin: "27abcde1234f1z5", gstEnabled: false,
+      expectedUpdatedAt: "2026-12-01T10:15:30.123456Z",
     }]);
   });
 });

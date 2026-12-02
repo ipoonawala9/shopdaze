@@ -57,6 +57,22 @@ final class SiteRules {
         return s;
     }
 
+    /**
+     * A banner's media must be what the banner says it is: a VIDEO only from the shop's Cloudinary videos, an IMAGE from its
+     * Cloudinary images or a path on this site. Skipped for a missing or already refused address, or an unknown kind.
+     */
+    static void mediaOfKind(FormErrors.Collector errors, String field, String url, String kind, String cloudName) {
+        if (url == null) {
+            return;
+        }
+        String uploads = "https://res.cloudinary.com/" + cloudName + "/";
+        if (kind.equals("VIDEO") && !url.startsWith(uploads + "video/upload/")) {
+            errors.add(field, "this banner is a video — upload a video here");
+        } else if (kind.equals("IMAGE") && !url.startsWith("/") && !url.startsWith(uploads + "image/upload/")) {
+            errors.add(field, "this banner is a photo — upload a photo here");
+        }
+    }
+
     /** A picture or video address. Blank is null (an error when required). */
     static String media(FormErrors.Collector errors, String field, String raw, boolean required, String cloudName) {
         String s = raw == null ? "" : raw.strip();

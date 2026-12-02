@@ -5,10 +5,11 @@ import { ApiError } from "@/lib/api";
 import { useAdminFetch } from "@/lib/admin/api";
 import type { AdminCta, AdminHeroSlide, HomeSettings, MediaKind, VerifiedMedia } from "@/lib/admin/types";
 import { MEDIA_ACCEPT, type UploadTicket, UploadAborted, UploadFailed, formatBytes, mediaKindOf, uploadToCloudinary } from "@/lib/admin/uploads";
-import { AdminButton, AdminField, FormAlert, Panel, Saved, adminButton, adminControlBase } from "../AdminUi";
+import { AdminButton, AdminField, FormAlert, Panel, Saved, StaleNotice, adminButton, adminControlBase } from "../AdminUi";
 import { HeroPreview, type PreviewMode } from "./HeroPreview";
 
 export const MAX_SLIDES = 6;
+const STALE_PREFIX = "the home page changed since you opened it";
 const ANNOUNCEMENT_MAX = 120;
 const VIDEO_ACCEPT = "video/mp4,video/quicktime,video/webm";
 
@@ -39,9 +40,11 @@ const slideOfError = (key: string) => {
  * buttons. The preview is the storefront's own `Hero`. The API's field messages land on their fields, and the first
  * banner with a problem opens.
  */
-export function HomeEditor({ home, onSaved }: { home: HomeSettings; onSaved: (h: HomeSettings) => void }) {
+export function HomeEditor({ home, onSaved, onReload }: { home: HomeSettings; onSaved: (h: HomeSettings) => void; onReload: () => void }) {
   const adminFetch = useAdminFetch();
   const nextUid = useRef(Math.max(1, home.heroSlides.length));
+  const [version, setVersion] = useState(home.updatedAt);
+  const [stale, setStale] = useState(false);
   const [enabled, setEnabled] = useState(home.announcement?.enabled ?? false);
   const [text, setText] = useState(home.announcement?.text ?? "");
   const [slides, setSlides] = useState<Slide[]>(() => (home.heroSlides.length ? home.heroSlides.map((s, uid) => ({ ...s, uid })) : [blankSlide(0)]));
@@ -151,13 +154,15 @@ export function HomeEditor({ home, onSaved }: { home: HomeSettings; onSaved: (h:
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    const body: HomeSettings = {
+    const body = {
       announcement: { enabled, text: text.trim() ? text : null },
       heroSlides: slides.map((s) => ({
         mediaKind: s.mediaKind, mediaUrl: s.mediaUrl, mobileMediaUrl: s.mobileMediaUrl,
         posterUrl: s.mediaKind === "VIDEO" ? s.posterUrl : null, alt: s.alt, eyebrow: s.eyebrow, headline: s.headline,
         headlineAccent: s.headlineAccent, primaryCta: ctaOut(s.primaryCta), secondaryCta: ctaOut(s.secondaryCta),
       })),
+      // Exactly as the server sent it: re-serialising through Date would drop the microseconds and every save would 409.
+      expectedUpdatedAt: version,
     };
     setBusy(true);
     setErrors({});
@@ -165,6 +170,7 @@ export function HomeEditor({ home, onSaved }: { home: HomeSettings; onSaved: (h:
     setJustSaved(false);
     try {
       const saved = await adminFetch<HomeSettings>("/api/admin/home", { method: "PUT", json: body });
+      setVersion(saved.updatedAt);
       setEnabled(saved.announcement.enabled);
       setText(saved.announcement.text ?? "");
       // Keep each banner's uid (and so its upload state and selection): the server returns them in the order sent.
@@ -172,7 +178,9 @@ export function HomeEditor({ home, onSaved }: { home: HomeSettings; onSaved: (h:
       setJustSaved(true);
       onSaved(saved);
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.status === 409 && err.detail.startsWith(STALE_PREFIX)) {
+        setStale(true);
+      } else if (err instanceof ApiError) {
         const fieldErrors = err.errors ?? {};
         setErrors(fieldErrors);
         setAlert(err.detail);
@@ -240,7 +248,7 @@ export function HomeEditor({ home, onSaved }: { home: HomeSettings; onSaved: (h:
               onUrl={(v) => patch(slide.uid, { mediaUrl: v })}
               kindControl={
                 <select aria-label="banner type" value={slide.mediaKind}
-                  onChange={(e) => patch(slide.uid, { mediaKind: e.target.value as MediaKind, mobileMediaUrl: null, posterUrl: null })}
+                  onChange={(e) => patch(slide.uid, { mediaKind: e.target.value as MediaKind, mediaUrl: null, mobileMediaUrl: null, posterUrl: null })}
                   className={`${adminControlBase} w-28 shrink-0`}>
                   <option value="IMAGE">photo</option>
                   <option value="VIDEO">video</option>
@@ -304,6 +312,7 @@ export function HomeEditor({ home, onSaved }: { home: HomeSettings; onSaved: (h:
       </Panel>
 
       <div className="sticky bottom-0 z-10 -mx-4 border-t border-ink/10 bg-cream/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border sm:px-4">
+        {stale ? <StaleNotice what={STALE_PREFIX} onReload={onReload} /> : (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             {alert ? <FormAlert message={alert} /> : justSaved ? <Saved>saved — the shop updates in a moment</Saved>
@@ -311,6 +320,7 @@ export function HomeEditor({ home, onSaved }: { home: HomeSettings; onSaved: (h:
           </div>
           <button type="submit" disabled={busy || uploading} className={adminButton("primary", "ml-auto")}>{busy ? "saving…" : "save home page"}</button>
         </div>
+        )}
       </div>
       </fieldset>
     </form>
@@ -367,7 +377,7 @@ function MediaSlot({ label, id, hint, url, kind, accept, upload, error, onPick, 
             {optional && url && <AdminButton variant="quiet" onClick={() => onUrl(null)} disabled={busy}>remove</AdminButton>}
             {kindControl}
           </div>
-          <input id={`${id}-url`} type="text" value={url ?? ""} spellCheck={false} placeholder={optional ? "none" : "/hero/banner.jpg"}
+          <input id={`${id}-url`} type="text" value={url ?? ""} spellCheck={false} placeholder={optional ? "none" : kind === "VIDEO" ? "upload a video" : "/lifestyle/hero-1.webp"}
             aria-invalid={shownError ? true : undefined} aria-describedby={describedBy}
             onChange={(e) => onUrl(e.target.value.trim() ? e.target.value : null)}
             className={`${adminControlBase} w-full font-mono text-xs text-ink/70`} />

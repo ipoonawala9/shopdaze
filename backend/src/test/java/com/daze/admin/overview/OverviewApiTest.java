@@ -172,5 +172,14 @@ class OverviewApiTest extends AdminTestSupport {
         assertThat(o.path("needsAttention").asInt()).isEqualTo(1);
         assertThat(o.path("exchangesWaiting").asInt()).isZero();
         assertThat(o.path("pendingRefunds").asInt()).isZero();
+
+        // pending refunds counts orders, like the list it opens: two pending rows on one order are one
+        for (String kind : new String[] {"MANUAL", "AUTO"}) {
+            jdbc.sql("""
+                            insert into refunds (order_id, razorpay_payment_id, amount_paise, reason, status, kind)
+                            select id, razorpay_payment_id, 1000, 'x', 'PENDING', :k from orders where number = :n""")
+                    .param("k", kind).param("n", one).update();
+        }
+        assertThat(overview().path("pendingRefunds").asInt()).isEqualTo(1);
     }
 }

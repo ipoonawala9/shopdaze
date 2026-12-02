@@ -100,7 +100,9 @@ export type RevenueWindow = { grossPaise: number; refundedPaise: number; orders:
 export type Overview = {
   revenue: { today: RevenueWindow; last7Days: RevenueWindow; last30Days: RevenueWindow };
   ordersByStatus: Record<string, number>;
-  toPack: number; needsAttention: number; exchangesWaiting: number; pendingRefunds: number;
+  toPack: number; needsAttention: number; exchangesWaiting: number;
+  /** Orders with a refund still pending: the same orders `/api/admin/orders?refund=PENDING` lists. */
+  pendingRefunds: number;
   lowStock: { productName: string; slug: string; size: string; free: number }[];
   topProducts: { name: string; slug: string; qty: number; revenuePaise: number }[];
 };
@@ -129,7 +131,8 @@ export type AdminHeroSlide = {
   mediaKind: MediaKind; mediaUrl: string | null; mobileMediaUrl: string | null; posterUrl: string | null; alt: string | null;
   eyebrow: string | null; headline: string | null; headlineAccent: string | null; primaryCta: AdminCta | null; secondaryCta: AdminCta | null;
 };
-export type HomeSettings = { announcement: { enabled: boolean; text: string | null }; heroSlides: AdminHeroSlide[] };
+/** `updatedAt` goes back verbatim as `expectedUpdatedAt`, here and on both settings documents. */
+export type HomeSettings = { announcement: { enabled: boolean; text: string | null }; heroSlides: AdminHeroSlide[]; updatedAt: string };
 
 /** What `/api/admin/uploads/verify` hands back: the address to store and, for a video, its still frame. */
 export type VerifiedMedia = { url: string; posterUrl: string | null };
@@ -141,9 +144,11 @@ export type ShippingSettings = {
   standardFeePaise: number; expressFeePaise: number; freeShippingThresholdPaise: number | null; markupPaise: number;
   originPincode: string | null; pickupLocation: string | null; returnAddress: string | null;
   packageLengthCm: number; packageBreadthCm: number; packageHeightCm: number;
+  updatedAt: string;
 };
 export type BusinessSettings = {
   legalName: string | null; registeredAddress: string | null; gstEnabled: boolean; gstin: string | null; registrationLine: string | null;
+  updatedAt: string;
 };
 export type AdminSettings = { shipping: ShippingSettings; business: BusinessSettings };
 

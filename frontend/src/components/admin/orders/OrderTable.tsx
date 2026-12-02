@@ -47,17 +47,20 @@ export function OrderTable({ rows, empty }: { rows: AdminOrderRow[]; empty: stri
   );
 }
 
-type Tab = "TO_PACK" | "NEEDS_ATTENTION" | "ALL";
+type Tab = "TO_PACK" | "NEEDS_ATTENTION" | "PENDING_REFUNDS" | "ALL";
+
+/** Tabs other screens link to (`?tab=`). */
+const LINKED_TABS = new Map<string | null, Tab>([["needs-attention", "NEEDS_ATTENTION"], ["pending-refunds", "PENDING_REFUNDS"], ["all", "ALL"]]);
 type Filters = { q: string; from: string; to: string; unpaid: boolean };
 
 /**
- * The orders screen. "to pack" is the paid orders with no live shipment, oldest first; "needs attention" and "all" are
+ * The orders screen. "to pack" is the paid orders with no live shipment, oldest first; "needs attention", "pending refunds" and "all" are
  * searchable by number, email or name, with a date range. "book a pickup" sits on top.
  */
 export function OrdersScreen() {
   const tab = useSearchParams().get("tab");
   // keyed, so following a link to another tab while the screen is open switches to it
-  return <Orders key={tab ?? ""} initialTab={tab === "needs-attention" ? "NEEDS_ATTENTION" : tab === "all" ? "ALL" : "TO_PACK"} />;
+  return <Orders key={tab ?? ""} initialTab={LINKED_TABS.get(tab) ?? "TO_PACK"} />;
 }
 
 function Orders({ initialTab }: { initialTab: Tab }) {
@@ -85,6 +88,7 @@ function Orders({ initialTab }: { initialTab: Tab }) {
     let live = true;
     const params = new URLSearchParams({ page: String(page) });
     if (tab === "NEEDS_ATTENTION") params.set("status", "NEEDS_ATTENTION");
+    else if (tab === "PENDING_REFUNDS") params.set("refund", "PENDING");
     else if (filters.unpaid) params.set("status", "ALL");
     if (filters.q) params.set("q", filters.q);
     if (filters.from) params.set("from", filters.from);
@@ -109,6 +113,7 @@ function Orders({ initialTab }: { initialTab: Tab }) {
       <FilterTabs label="order lists" value={tab} onChange={(t) => { setTab(t); setPage(0); setData(null); setError(null); }} tabs={[
         { value: "TO_PACK", label: "to pack", count: toPack?.length },
         { value: "NEEDS_ATTENTION", label: "needs attention" },
+        { value: "PENDING_REFUNDS", label: "pending refunds" },
         { value: "ALL", label: "all" },
       ]} />
 
@@ -145,7 +150,7 @@ function Orders({ initialTab }: { initialTab: Tab }) {
           {data && (
             <>
               <OrderTable rows={data.items}
-                empty={searching ? "no orders match — try a different search or dates" : tab === "NEEDS_ATTENTION" ? "nothing needs attention" : "no orders yet"} />
+                empty={searching ? "no orders match — try a different search or dates" : tab === "NEEDS_ATTENTION" ? "nothing needs attention" : tab === "PENDING_REFUNDS" ? "no refunds are pending" : "no orders yet"} />
               <Pager page={data.page} size={data.size} total={data.total} onPage={(p) => { setPage(p); setData(null); }} />
             </>
           )}

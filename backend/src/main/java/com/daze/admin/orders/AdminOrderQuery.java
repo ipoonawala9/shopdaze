@@ -52,17 +52,26 @@ public class AdminOrderQuery {
 
     /**
      * Newest first. With no {@code status}, every status except PENDING_PAYMENT and EXPIRED; {@code ALL} lists everything.
+     * {@code refund=PENDING} lists orders with a refund still pending, automatic or manual, whatever their status (unless one is
+     * asked for); the overview's {@code pendingRefunds} counts the same orders.
      * {@code q} matches the number (prefix), the contact email or the ship-to name, case-insensitively. {@code from}/{@code to}
      * are India dates (yyyy-mm-dd), both inclusive.
      */
-    public PageResult<AdminOrderRow> list(String status, String kind, String q, String from, String to, int page) {
+    public PageResult<AdminOrderRow> list(String status, String kind, String refund, String q, String from, String to, int page) {
         int p = Math.max(page, 0);
         StringBuilder where = new StringBuilder(" where true");
         Map<String, Object> params = new HashMap<>();
         String st = status == null ? "" : status.strip();
-        if (st.isEmpty()) {
+        String r = refund == null ? "" : refund.strip();
+        if (!r.isEmpty()) {
+            if (!"PENDING".equals(r)) {
+                throw new BadRequestException("refund must be PENDING");
+            }
+            where.append(" and exists (select 1 from refunds r where r.order_id = o.id and r.status = 'PENDING')");
+        }
+        if (st.isEmpty() && r.isEmpty()) {
             where.append(" and o.status not in ('PENDING_PAYMENT', 'EXPIRED')");
-        } else if (!"ALL".equals(st)) {
+        } else if (!st.isEmpty() && !"ALL".equals(st)) {
             if (Arrays.stream(OrderStatus.values()).noneMatch(s -> s.name().equals(st))) {
                 throw new BadRequestException("unknown order status");
             }

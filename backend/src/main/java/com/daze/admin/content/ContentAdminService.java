@@ -1,11 +1,17 @@
 package com.daze.admin.content;
 
 import com.daze.admin.catalog.FormErrors;
+import com.daze.admin.content.dto.AdminBusiness;
 import com.daze.admin.content.dto.AdminCategory;
+import com.daze.admin.content.dto.AdminHome;
 import com.daze.admin.content.dto.AdminSettings;
+import com.daze.admin.content.dto.AdminShipping;
+import com.daze.admin.content.dto.BusinessForm;
 import com.daze.admin.content.dto.CategoryForm;
 import com.daze.admin.content.dto.ContentEdit;
 import com.daze.admin.content.dto.ContentRow;
+import com.daze.admin.content.dto.HomeForm;
+import com.daze.admin.content.dto.ShippingForm;
 import com.daze.audit.AuditService;
 import com.daze.catalog.CatalogService;
 import com.daze.common.BadRequestException;
@@ -16,6 +22,7 @@ import com.daze.content.SiteContentDto;
 import com.daze.media.CloudinaryProperties;
 import com.daze.settings.BusinessSettings;
 import com.daze.settings.SettingsService;
+import com.daze.settings.SettingsService.Stamped;
 import com.daze.settings.ShippingSettings;
 import com.daze.shipping.Pincodes;
 import com.daze.site.HomeSettings;
@@ -24,6 +31,7 @@ import com.daze.site.HomeSettings.Cta;
 import com.daze.site.HomeSettings.HeroSlide;
 import com.daze.storefront.StorefrontRevalidator;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -45,6 +53,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class ContentAdminService {
 
     static final String STALE = "this page changed since you opened it — reload to see the latest";
+    static final String HOME_STALE = "the home page changed since you opened it — reload to see the latest";
+    static final String SETTINGS_STALE = "these settings changed since you opened them — reload to see the latest";
     static final String GST_NOT_BUILT = "GST invoices aren't built yet — leave this off until the developer adds them";
     static final int MIN_SLIDES = 1;
     static final int MAX_SLIDES = 6;
@@ -95,9 +105,7 @@ public class ContentAdminService {
         if (body.length() > BODY_MAX) {
             errors.add("bodyMarkdown", "the page can be at most " + BODY_MAX + " characters");
         }
-        if (edit.expectedUpdatedAt() == null) {
-            errors.add("expectedUpdatedAt", "reload the page and try again");
-        }
+        requireVersion(errors, edit.expectedUpdatedAt());
         errors.throwIfAny();
         SiteContentDto saved = tx.execute(status -> {
             SiteContentDto before = jdbc.sql("select key, title, body_markdown, updated_at from site_content where key = :key for update")
@@ -131,27 +139,25 @@ public class ContentAdminService {
 
     // ---- home page ----
 
-    public HomeSettings home() {
-        return settings.fresh(SettingsService.HOME, HomeSettings.class);
+    public AdminHome home() {
+        return AdminHome.of(settings.stamped(SettingsService.HOME, HomeSettings.class));
     }
 
-    public HomeSettings saveHome(UUID actor, HomeSettings form) {
-        HomeSettings clean = validateHome(form);
-        tx.executeWithoutResult(status -> {
-            HomeSettings before = settings.lockFresh(SettingsService.HOME, HomeSettings.class);
-            settings.write(SettingsService.HOME, clean);
-            audit.record(actor, AuditService.Actions.HOME_UPDATED, "settings", SettingsService.HOME, before, clean);
-        });
-        settingsChanged();
-        return clean;
-    }
-
-    HomeSettings validateHome(HomeSettings form) {
+    public AdminHome saveHome(UUID actor, HomeForm form) {
         FormErrors.Collector errors = new FormErrors.Collector();
-        Announcement a = form == null ? null : form.announcement();
+        HomeSettings clean = validateHome(errors, form.settings());
+        requireVersion(errors, form.expectedUpdatedAt());
+        errors.throwIfAny();
+        return AdminHome.of(saveSettings(actor, SettingsService.HOME, HomeSettings.class, clean, form.expectedUpdatedAt(), HOME_STALE,
+                AuditService.Actions.HOME_UPDATED));
+    }
+
+    /** The cleaned home page; only good to save when {@code errors} stays empty. */
+    private HomeSettings validateHome(FormErrors.Collector errors, HomeSettings form) {
+        Announcement a = form.announcement();
         boolean enabled = a != null && a.enabled();
         String text = SiteRules.line(errors, "announcement.text", "the announcement", a == null ? null : a.text(), enabled ? 1 : 0, 120);
-        List<HeroSlide> raw = form == null || form.heroSlides() == null ? List.of() : form.heroSlides();
+        List<HeroSlide> raw = form.heroSlides() == null ? List.of() : form.heroSlides();
         if (raw.size() < MIN_SLIDES || raw.size() > MAX_SLIDES) {
             errors.add("heroSlides", "the home page needs " + MIN_SLIDES + "–" + MAX_SLIDES + " banners");
         }
@@ -159,8 +165,7 @@ public class ContentAdminService {
         for (int i = 0; i < Math.min(raw.size(), MAX_SLIDES); i++) {
             slides.add(slide(errors, "heroSlides[" + i + "].", raw.get(i)));
         }
-        errors.throwIfAny();
-        return new HomeSettings(new Announcement(enabled, text), List.copyOf(slides));
+        return new HomeSettings(new Announcement(enabled, text), slides);
     }
 
     private HeroSlide slide(FormErrors.Collector errors, String p, HeroSlide s) {
@@ -174,6 +179,8 @@ public class ContentAdminService {
         }
         String media = SiteRules.media(errors, p + "mediaUrl", s.mediaUrl(), true, cloudName);
         String mobile = SiteRules.media(errors, p + "mobileMediaUrl", s.mobileMediaUrl(), false, cloudName);
+        SiteRules.mediaOfKind(errors, p + "mediaUrl", media, kind, cloudName);
+        SiteRules.mediaOfKind(errors, p + "mobileMediaUrl", mobile, kind, cloudName);
         String poster = null;
         if (kind.equals("VIDEO")) {
             poster = SiteRules.media(errors, p + "posterUrl", s.posterUrl(), false, cloudName);
@@ -239,11 +246,12 @@ public class ContentAdminService {
     // ---- settings ----
 
     public AdminSettings settings() {
-        return new AdminSettings(settings.fresh(SettingsService.SHIPPING, ShippingSettings.class),
-                settings.fresh(SettingsService.BUSINESS, BusinessSettings.class));
+        return new AdminSettings(AdminShipping.of(settings.stamped(SettingsService.SHIPPING, ShippingSettings.class)),
+                AdminBusiness.of(settings.stamped(SettingsService.BUSINESS, BusinessSettings.class)));
     }
 
-    public ShippingSettings saveShipping(UUID actor, ShippingSettings f) {
+    public AdminShipping saveShipping(UUID actor, ShippingForm form) {
+        ShippingSettings f = form.settings();
         FormErrors.Collector errors = new FormErrors.Collector();
         range(errors, "standardFeePaise", "the standard fee", f.standardFeePaise(), 0, 1_000_000);
         range(errors, "expressFeePaise", "the express fee", f.expressFeePaise(), 0, 1_000_000);
@@ -264,19 +272,16 @@ public class ContentAdminService {
         range(errors, "packageLengthCm", "the length", f.packageLengthCm(), 1, 200);
         range(errors, "packageBreadthCm", "the breadth", f.packageBreadthCm(), 1, 200);
         range(errors, "packageHeightCm", "the height", f.packageHeightCm(), 1, 200);
+        requireVersion(errors, form.expectedUpdatedAt());
         errors.throwIfAny();
         ShippingSettings clean = new ShippingSettings(f.standardFeePaise(), f.expressFeePaise(), f.freeShippingThresholdPaise(),
                 f.markupPaise(), pincode, pickup, returns, f.packageLengthCm(), f.packageBreadthCm(), f.packageHeightCm());
-        tx.executeWithoutResult(status -> {
-            ShippingSettings before = settings.lockFresh(SettingsService.SHIPPING, ShippingSettings.class);
-            settings.write(SettingsService.SHIPPING, clean);
-            audit.record(actor, AuditService.Actions.SETTINGS_UPDATED, "settings", SettingsService.SHIPPING, before, clean);
-        });
-        settingsChanged();
-        return clean;
+        return AdminShipping.of(saveSettings(actor, SettingsService.SHIPPING, ShippingSettings.class, clean, form.expectedUpdatedAt(),
+                SETTINGS_STALE, AuditService.Actions.SETTINGS_UPDATED));
     }
 
-    public BusinessSettings saveBusiness(UUID actor, BusinessSettings f) {
+    public AdminBusiness saveBusiness(UUID actor, BusinessForm form) {
+        BusinessSettings f = form.settings();
         if (f.gstEnabled()) {
             throw new BadRequestException(GST_NOT_BUILT);
         }
@@ -288,15 +293,32 @@ public class ContentAdminService {
         if (gstin != null && !GSTIN.matcher(gstin).matches()) {
             errors.add("gstin", "a GSTIN is 15 characters, like 27ABCDE1234F1Z5");
         }
+        requireVersion(errors, form.expectedUpdatedAt());
         errors.throwIfAny();
         BusinessSettings clean = new BusinessSettings(legalName, address, false, gstin, registration);
-        tx.executeWithoutResult(status -> {
-            BusinessSettings before = settings.lockFresh(SettingsService.BUSINESS, BusinessSettings.class);
-            settings.write(SettingsService.BUSINESS, clean);
-            audit.record(actor, AuditService.Actions.SETTINGS_UPDATED, "settings", SettingsService.BUSINESS, before, clean);
+        return AdminBusiness.of(saveSettings(actor, SettingsService.BUSINESS, BusinessSettings.class, clean, form.expectedUpdatedAt(),
+                SETTINGS_STALE, AuditService.Actions.SETTINGS_UPDATED));
+    }
+
+    /** Replaces one settings document, unless it changed since {@code expected} (compared under the row lock): then 409. */
+    private <T> Stamped<T> saveSettings(UUID actor, String key, Class<T> type, T clean, Instant expected, String stale, String action) {
+        Stamped<T> saved = tx.execute(status -> {
+            Stamped<T> before = settings.lockStamped(key, type);
+            if (!before.updatedAt().equals(expected)) {
+                throw new ConflictException(stale);
+            }
+            Instant updatedAt = settings.write(key, clean);
+            audit.record(actor, action, "settings", key, before.value(), clean);
+            return new Stamped<>(clean, updatedAt);
         });
         settingsChanged();
-        return clean;
+        return saved;
+    }
+
+    private static void requireVersion(FormErrors.Collector errors, Instant expectedUpdatedAt) {
+        if (expectedUpdatedAt == null) {
+            errors.add("expectedUpdatedAt", "reload the page and try again");
+        }
     }
 
     private static void range(FormErrors.Collector errors, String field, String label, long value, long min, long max) {

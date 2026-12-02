@@ -5,7 +5,7 @@ import { Markdown } from "@/components/content/Markdown";
 import { ApiError } from "@/lib/api";
 import { useAdminFetch } from "@/lib/admin/api";
 import type { SitePage } from "@/lib/admin/types";
-import { AdminButton, AdminField, FormAlert, Saved, adminButton, adminControl } from "../AdminUi";
+import { AdminField, FormAlert, Saved, StaleNotice, adminButton, adminControl } from "../AdminUi";
 
 const STALE_PREFIX = "this page changed since you opened it";
 const BODY_MAX = 50_000;
@@ -93,10 +93,7 @@ export function PageEditor({ page, onSaved, onReload }: { page: SitePage; onSave
 
       <div className="sticky bottom-0 z-10 -mx-4 border-t border-ink/10 bg-cream/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-xl sm:border sm:px-4">
         {stale ? (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-sm text-pink-deep">
-            <span>{STALE_PREFIX}. reloading shows the latest and drops your edits here.</span>
-            <AdminButton variant="secondary" onClick={onReload}>reload</AdminButton>
-          </div>
+          <StaleNotice what={STALE_PREFIX} onReload={onReload} />
         ) : (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0 flex-1">

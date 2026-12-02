@@ -11,6 +11,7 @@ import com.daze.settings.SettingsService;
 import com.daze.support.AdminTestSupport;
 import com.daze.support.TestBeans.RecordingRevalidator;
 import com.daze.support.TestClient;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -21,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
 
 class HomeSettingsApiTest extends AdminTestSupport {
 
@@ -98,6 +100,71 @@ class HomeSettingsApiTest extends AdminTestSupport {
         return list;
     }
 
+    /** Saves over the version that's there now, like a form that has just been opened. */
+    private ResultActions save(Map<String, Object> home) throws Exception {
+        Map<String, Object> body = new HashMap<>(home);
+        body.put("expectedUpdatedAt", updatedAt());
+        return admin.put(HOME, body);
+    }
+
+    private String updatedAt() throws Exception {
+        return json.readTree(admin.get(HOME).andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .path("updatedAt").asString("");
+    }
+
+    private static Map<String, Object> video(String mediaUrl) {
+        Map<String, Object> m = slide(mediaUrl);
+        m.put("mediaKind", "VIDEO");
+        m.put("posterUrl", "https://res.cloudinary.com/daze-test/video/upload/so_0,f_jpg,q_auto/v1/daze/site/summer.jpg");
+        return m;
+    }
+
+    @Test
+    void staleHomeEditIs409() throws Exception {
+        String opened = updatedAt();
+        Map<String, Object> first = home(true, slides(2));
+        first.put("expectedUpdatedAt", opened);
+        String next = json.readTree(admin.put(HOME, first).andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .path("updatedAt").asString();
+        assertThat(Instant.parse(next)).isAfter(Instant.parse(opened));
+        Map<String, Object> second = home(true, slides(3));
+        second.put("expectedUpdatedAt", opened);
+        admin.put(HOME, second).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("the home page changed since you opened it — reload to see the latest"));
+        client().get("/api/site").andExpect(jsonPath("$.heroSlides.length()").value(2)).andExpect(jsonPath("$.updatedAt").doesNotExist());
+        // the saved answer's own version is good for the next save
+        second.put("expectedUpdatedAt", next);
+        admin.put(HOME, second).andExpect(status().isOk());
+
+        second.remove("expectedUpdatedAt");
+        admin.put(HOME, second).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.expectedUpdatedAt").exists());
+    }
+
+    @Test
+    void bannerMediaMustMatchItsKind() throws Exception {
+        String photo = "https://res.cloudinary.com/daze-test/image/upload/f_auto,q_auto/v1/daze/site/a.jpg";
+        String clip = "https://res.cloudinary.com/daze-test/video/upload/q_auto/v1/daze/site/summer.mp4";
+        for (String wrong : new String[] {photo, "/lifestyle/hero-1.webp",
+                "https://res.cloudinary.com/daze-test/image/upload/v1/video/upload/a.jpg"}) {
+            save(home(true, List.of(video(wrong)))).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors['heroSlides[0].mediaUrl']").exists());
+            Map<String, Object> s = video(clip);
+            s.put("mobileMediaUrl", wrong);
+            save(home(true, List.of(s))).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errors['heroSlides[0].mobileMediaUrl']").exists());
+        }
+        save(home(true, List.of(slide(clip)))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['heroSlides[0].mediaUrl']").exists());
+        Map<String, Object> s = slide(photo);
+        s.put("mobileMediaUrl", clip);
+        save(home(true, List.of(s))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors['heroSlides[0].mobileMediaUrl']").exists());
+        Map<String, Object> good = video(clip);
+        good.put("mobileMediaUrl", clip);
+        s.put("mobileMediaUrl", "/lifestyle/hero-1.webp");
+        save(home(true, List.of(good, s))).andExpect(status().isOk());
+    }
+
     @Test
     void seededHomeMatchesStorefront() throws Exception {
         admin.get(HOME).andExpect(status().isOk())
@@ -128,7 +195,7 @@ class HomeSettingsApiTest extends AdminTestSupport {
         video.put("secondaryCta", cta("see the menu", "/collections/whats-on-the-menu?sort=new#top"));
         Map<String, Object> photo = slide("https://res.cloudinary.com/daze-test/image/upload/f_auto,q_auto/v1/daze/site/a.jpg");
         photo.put("mobileMediaUrl", "/lifestyle/hero-1.webp");
-        admin.put(HOME, home(true, List.of(video, photo))).andExpect(status().isOk())
+        save(home(true, List.of(video, photo))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.heroSlides[0].headline").value("summer, but make it"));
         client().get("/api/site").andExpect(status().isOk())
                 .andExpect(jsonPath("$.announcement.text").value("free shipping this weekend"))
@@ -147,11 +214,11 @@ class HomeSettingsApiTest extends AdminTestSupport {
         for (String href : new String[] {"javascript:alert(1)", "//evil.example", "/\\evil", "https://evil.example", "/shop\nx", ""}) {
             Map<String, Object> s = slide("/lifestyle/hero-1.webp");
             s.put("primaryCta", cta("shop now", href));
-            admin.put(HOME, home(true, List.of(s))).andExpect(status().isBadRequest())
+            save(home(true, List.of(s))).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors['heroSlides[0].primaryCta.href']").exists());
             Map<String, Object> second = slide("/lifestyle/hero-1.webp");
             second.put("secondaryCta", cta("see more", href));
-            admin.put(HOME, home(true, List.of(second))).andExpect(status().isBadRequest())
+            save(home(true, List.of(second))).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors['heroSlides[0].secondaryCta.href']").exists());
         }
         client().get("/api/site").andExpect(jsonPath("$.heroSlides[0].primaryCta.href").value("/shop"));
@@ -161,26 +228,26 @@ class HomeSettingsApiTest extends AdminTestSupport {
     void foreignImageHostIs400() throws Exception {
         for (String url : new String[] {"https://evil.example/a.jpg", "https://res.cloudinary.com/someone-else/image/upload/a.jpg",
                 "//evil.example/a.jpg", "javascript:alert(1)", "/../etc/passwd", "data:image/png;base64,AAAA"}) {
-            admin.put(HOME, home(true, List.of(slide(url)))).andExpect(status().isBadRequest())
+            save(home(true, List.of(slide(url)))).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors['heroSlides[0].mediaUrl']").exists());
             Map<String, Object> s = slide("/lifestyle/hero-1.webp");
             s.put("mobileMediaUrl", url);
-            admin.put(HOME, home(true, List.of(s))).andExpect(status().isBadRequest())
+            save(home(true, List.of(s))).andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.errors['heroSlides[0].mobileMediaUrl']").exists());
         }
     }
 
     @Test
     void fourSlidesIsFine() throws Exception {
-        admin.put(HOME, home(true, slides(4))).andExpect(status().isOk());
-        admin.put(HOME, home(true, slides(6))).andExpect(status().isOk());
+        save(home(true, slides(4))).andExpect(status().isOk());
+        save(home(true, slides(6))).andExpect(status().isOk());
     }
 
     @Test
     void sevenSlidesIs400() throws Exception {
-        admin.put(HOME, home(true, slides(7))).andExpect(status().isBadRequest())
+        save(home(true, slides(7))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.heroSlides").exists());
-        admin.put(HOME, home(true, slides(0))).andExpect(status().isBadRequest())
+        save(home(true, slides(0))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.heroSlides").exists());
     }
 
@@ -188,11 +255,11 @@ class HomeSettingsApiTest extends AdminTestSupport {
     void videoNeedsPoster() throws Exception {
         Map<String, Object> video = slide("https://res.cloudinary.com/daze-test/video/upload/q_auto/v1/daze/site/summer.mp4");
         video.put("mediaKind", "VIDEO");
-        admin.put(HOME, home(true, List.of(video))).andExpect(status().isBadRequest())
+        save(home(true, List.of(video))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors['heroSlides[0].posterUrl']").exists());
         Map<String, Object> odd = slide("/lifestyle/hero-1.webp");
         odd.put("mediaKind", "GIF");
-        admin.put(HOME, home(true, List.of(odd))).andExpect(status().isBadRequest())
+        save(home(true, List.of(odd))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors['heroSlides[0].mediaKind']").exists());
     }
 
@@ -206,7 +273,7 @@ class HomeSettingsApiTest extends AdminTestSupport {
         s.put("primaryCta", cta("x".repeat(25), "/shop"));
         Map<String, Object> body = home(true, List.of(s));
         body.put("announcement", Map.of("enabled", true, "text", "x".repeat(121)));
-        admin.put(HOME, body).andExpect(status().isBadRequest())
+        save(body).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors['heroSlides[0].alt']").exists())
                 .andExpect(jsonPath("$.errors['heroSlides[0].headline']").exists())
                 .andExpect(jsonPath("$.errors['heroSlides[0].eyebrow']").exists())
@@ -217,7 +284,7 @@ class HomeSettingsApiTest extends AdminTestSupport {
 
     @Test
     void publicSiteHidesDisabledAnnouncement() throws Exception {
-        admin.put(HOME, home(false, slides(1))).andExpect(status().isOk())
+        save(home(false, slides(1))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.announcement.enabled").value(false));
         client().get("/api/site").andExpect(status().isOk())
                 .andExpect(jsonPath("$.announcement").doesNotExist())

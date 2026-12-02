@@ -51,7 +51,7 @@ public class OverviewQuery {
                   and not exists (select 1 from shipments s where s.order_id = o.id and s.status not in ('FAILED', 'CANCELLED'))""");
         int needsAttention = count("select count(*) from orders where status = 'NEEDS_ATTENTION'");
         int exchangesWaiting = count("select count(*) from exchange_requests where status = 'REQUESTED'");
-        int pendingRefunds = count("select count(*) from refunds where status = 'PENDING'");
+        int pendingRefunds = count("select count(distinct order_id) from refunds where status = 'PENDING'"); // orders, as listed by ?refund=PENDING
 
         List<LowStock> lowStock = jdbc.sql("""
                         select p.name, p.slug, v.size, %s as free

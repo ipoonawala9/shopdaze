@@ -3,11 +3,17 @@ package com.daze.admin.content;
 import com.daze.admin.auth.StepUp;
 import com.daze.admin.catalog.ProductImageService;
 import com.daze.admin.catalog.dto.MediaTicketRequest;
+import com.daze.admin.content.dto.AdminBusiness;
 import com.daze.admin.content.dto.AdminCategory;
+import com.daze.admin.content.dto.AdminHome;
 import com.daze.admin.content.dto.AdminSettings;
+import com.daze.admin.content.dto.AdminShipping;
+import com.daze.admin.content.dto.BusinessForm;
 import com.daze.admin.content.dto.CategoryForm;
 import com.daze.admin.content.dto.ContentEdit;
 import com.daze.admin.content.dto.ContentRow;
+import com.daze.admin.content.dto.HomeForm;
+import com.daze.admin.content.dto.ShippingForm;
 import com.daze.admin.content.dto.SiteUploadVerify;
 import com.daze.common.BadRequestException;
 import com.daze.content.SiteContentDto;
@@ -15,9 +21,6 @@ import com.daze.media.MediaService;
 import com.daze.media.UploadTicket;
 import com.daze.media.VerifiedMedia;
 import com.daze.security.AuthenticatedUser;
-import com.daze.settings.BusinessSettings;
-import com.daze.settings.ShippingSettings;
-import com.daze.site.HomeSettings;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.UUID;
@@ -60,12 +63,12 @@ class ContentAdminController {
     }
 
     @GetMapping("/home")
-    HomeSettings home() {
+    AdminHome home() {
         return service.home();
     }
 
     @PutMapping("/home")
-    HomeSettings saveHome(@AuthenticationPrincipal AuthenticatedUser me, @RequestBody HomeSettings home) {
+    AdminHome saveHome(@AuthenticationPrincipal AuthenticatedUser me, @RequestBody HomeForm home) {
         return service.saveHome(me.id(), home);
     }
 
@@ -98,15 +101,15 @@ class ContentAdminController {
     }
 
     @PutMapping("/settings/shipping")
-    ShippingSettings saveShipping(@AuthenticationPrincipal AuthenticatedUser me, HttpServletRequest request,
-            @RequestBody ShippingSettings form) {
+    AdminShipping saveShipping(@AuthenticationPrincipal AuthenticatedUser me, HttpServletRequest request,
+            @RequestBody ShippingForm form) {
         stepUp.require(request.getSession(false));
         return service.saveShipping(me.id(), form);
     }
 
     @PutMapping("/settings/business")
-    BusinessSettings saveBusiness(@AuthenticationPrincipal AuthenticatedUser me, HttpServletRequest request,
-            @RequestBody BusinessSettings form) {
+    AdminBusiness saveBusiness(@AuthenticationPrincipal AuthenticatedUser me, HttpServletRequest request,
+            @RequestBody BusinessForm form) {
         stepUp.require(request.getSession(false));
         return service.saveBusiness(me.id(), form);
     }

@@ -94,6 +94,40 @@ class AdminOrdersApiTest extends AdminOrdersTestSupport {
         c.get("/api/admin/orders").andExpect(status().isForbidden());
     }
 
+    private void refundRow(String number, String status, String kind) {
+        jdbc.sql("""
+                        insert into refunds (order_id, razorpay_payment_id, amount_paise, reason, status, kind)
+                        select id, razorpay_payment_id, 1000, 'x', :s, :k from orders where number = :n""")
+                .param("s", status).param("k", kind).param("n", number).update();
+    }
+
+    @Test
+    void pendingRefundsFilter() throws Exception {
+        Paid manual = paidOrder("avocado-set", "M", 1);
+        refundRow(manual.number(), "PENDING", "MANUAL");
+        refundRow(manual.number(), "PENDING", "AUTO"); // two pending rows, one order
+        Paid auto = paidOrder("avocado-set", "S", 1);
+        refundRow(auto.number(), "PENDING", "AUTO");
+        jdbc.sql("update orders set status = 'EXPIRED' where number = :n").param("n", auto.number()).update();
+        Paid settled = paidOrder("lemonade-set", "M", 1);
+        refundRow(settled.number(), "SUCCEEDED", "MANUAL");
+        refundRow(settled.number(), "FAILED", "MANUAL");
+        try {
+            // hidden statuses (here EXPIRED) are listed too
+            List<String> pending = numbers(list("refund=PENDING").path("items"));
+            assertThat(pending).contains(manual.number(), auto.number()).doesNotContain(settled.number()).doesNotHaveDuplicates();
+            assertThat(numbers(list("refund=PENDING&q=" + q(manual.number())).path("items"))).containsExactly(manual.number());
+            assertThat(numbers(list("refund=PENDING&status=EXPIRED").path("items"))).contains(auto.number()).doesNotContain(manual.number());
+            // the overview's count is this list's total
+            JsonNode overview = json.readTree(admin.get("/api/admin/overview").andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            assertThat(overview.path("pendingRefunds").asLong()).isEqualTo(list("refund=PENDING").path("total").asLong());
+            admin.get("/api/admin/orders?refund=SOON").andExpect(status().isBadRequest());
+        } finally {
+            jdbc.sql("delete from refunds where order_id in (select id from orders where number in (:n))")
+                    .param("n", List.of(manual.number(), auto.number(), settled.number())).update();
+        }
+    }
+
     @Test
     void toPackListsPaidWithoutShipment() throws Exception {
         Paid waiting = paidOrder("avocado-set", "S", 1);

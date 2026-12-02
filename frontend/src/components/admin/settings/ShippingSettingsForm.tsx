@@ -5,7 +5,9 @@ import { ApiError } from "@/lib/api";
 import { useAdminFetch } from "@/lib/admin/api";
 import { paiseToRupees, rupeesToPaise } from "@/lib/admin/format";
 import type { ShippingSettings } from "@/lib/admin/types";
-import { AdminField, AdminTextarea, FormAlert, Saved, adminButton } from "../AdminUi";
+import { AdminField, AdminTextarea, FormAlert, Saved, StaleNotice, adminButton } from "../AdminUi";
+
+const STALE_PREFIX = "these settings changed since you opened them";
 
 type Form = {
   standard: string; express: string; freeOver: string; markup: string; originPincode: string; pickupLocation: string;
@@ -25,9 +27,13 @@ const wholeCm = (s: string) => (/^\d{1,3}$/.test(s.trim()) ? Number(s.trim()) : 
  * What delivery costs and how parcels leave: fees in rupees (sent as paise), the free-shipping line (blank = never free),
  * the Delhivery markup, and the warehouse details Delhivery needs. Saving asks for the password or a code first.
  */
-export function ShippingSettingsForm({ shipping, onSaved }: { shipping: ShippingSettings; onSaved: (s: ShippingSettings) => void }) {
+export function ShippingSettingsForm({ shipping, onSaved, onReload }: {
+  shipping: ShippingSettings; onSaved: (s: ShippingSettings) => void; onReload: () => void;
+}) {
   const adminFetch = useAdminFetch();
   const [form, setForm] = useState<Form>(() => toForm(shipping));
+  const [version, setVersion] = useState(shipping.updatedAt);
+  const [stale, setStale] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [alert, setAlert] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -58,10 +64,11 @@ export function ShippingSettingsForm({ shipping, onSaved }: { shipping: Shipping
       setAlert("please check the highlighted fields");
       return;
     }
-    const body: ShippingSettings = {
+    const body = {
       standardFeePaise: standard!, expressFeePaise: express!, freeShippingThresholdPaise: freeOver, markupPaise: markup!,
       originPincode: form.originPincode.trim() || null, pickupLocation: form.pickupLocation.trim() || null,
       returnAddress: form.returnAddress.trim() || null, packageLengthCm: l!, packageBreadthCm: b!, packageHeightCm: h!,
+      expectedUpdatedAt: version, // exactly as the server sent it
     };
     setBusy(true);
     setErrors({});
@@ -69,11 +76,14 @@ export function ShippingSettingsForm({ shipping, onSaved }: { shipping: Shipping
     setDone(false);
     try {
       const saved = await adminFetch<ShippingSettings>("/api/admin/settings/shipping", { method: "PUT", json: body });
+      setVersion(saved.updatedAt);
       setForm(toForm(saved));
       setDone(true);
       onSaved(saved);
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.status === 409 && err.detail.startsWith(STALE_PREFIX)) {
+        setStale(true);
+      } else if (err instanceof ApiError) {
         setErrors(err.errors ?? {});
         setAlert(err.detail);
       } else {
@@ -117,10 +127,12 @@ export function ShippingSettingsForm({ shipping, onSaved }: { shipping: Shipping
         </div>
       </fieldset>
 
+      {stale ? <div className="border-t border-ink/10 pt-4"><StaleNotice what={STALE_PREFIX} onReload={onReload} /></div> : (
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 pt-4">
         <div className="min-w-0 flex-1">{alert ? <FormAlert message={alert} /> : done ? <Saved>saved — checkout uses these now</Saved> : null}</div>
         <button type="submit" disabled={busy} className={adminButton("primary", "ml-auto")}>{busy ? "saving…" : "save shipping settings"}</button>
       </div>
+      )}
     </form>
   );
 }

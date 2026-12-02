@@ -4,20 +4,25 @@ import { type FormEvent, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { useAdminFetch } from "@/lib/admin/api";
 import type { BusinessSettings } from "@/lib/admin/types";
-import { AdminField, AdminTextarea, FormAlert, Saved, adminButton } from "../AdminUi";
+import { AdminField, AdminTextarea, FormAlert, Saved, StaleNotice, adminButton } from "../AdminUi";
 
+const STALE_PREFIX = "these settings changed since you opened them";
 const GST_NOT_BUILT = "GST invoices aren't built yet — this stays off until the developer adds them.";
 
 /**
  * The company details on receipts and in the shop's footer. The GSTIN can be stored, but charging GST stays off (the API
  * refuses it) until GST invoices exist. Saving asks for the password or a code first.
  */
-export function BusinessSettingsForm({ business, onSaved }: { business: BusinessSettings; onSaved: (b: BusinessSettings) => void }) {
+export function BusinessSettingsForm({ business, onSaved, onReload }: {
+  business: BusinessSettings; onSaved: (b: BusinessSettings) => void; onReload: () => void;
+}) {
   const adminFetch = useAdminFetch();
   const [legalName, setLegalName] = useState(business.legalName ?? "");
   const [address, setAddress] = useState(business.registeredAddress ?? "");
   const [registration, setRegistration] = useState(business.registrationLine ?? "");
   const [gstin, setGstin] = useState(business.gstin ?? "");
+  const [version, setVersion] = useState(business.updatedAt);
+  const [stale, setStale] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [alert, setAlert] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -32,8 +37,9 @@ export function BusinessSettingsForm({ business, onSaved }: { business: Business
     try {
       const saved = await adminFetch<BusinessSettings>("/api/admin/settings/business", {
         method: "PUT",
-        json: { legalName, registeredAddress: address, registrationLine: registration, gstin: gstin.trim() || null, gstEnabled: false },
+        json: { legalName, registeredAddress: address, registrationLine: registration, gstin: gstin.trim() || null, gstEnabled: false, expectedUpdatedAt: version },
       });
+      setVersion(saved.updatedAt);
       setLegalName(saved.legalName ?? "");
       setAddress(saved.registeredAddress ?? "");
       setRegistration(saved.registrationLine ?? "");
@@ -41,7 +47,9 @@ export function BusinessSettingsForm({ business, onSaved }: { business: Business
       setDone(true);
       onSaved(saved);
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.status === 409 && err.detail.startsWith(STALE_PREFIX)) {
+        setStale(true);
+      } else if (err instanceof ApiError) {
         setErrors(err.errors ?? {});
         setAlert(err.detail);
       } else {
@@ -72,10 +80,12 @@ export function BusinessSettingsForm({ business, onSaved }: { business: Business
         </label>
         <p id="bz-gst-note" className="mt-1 pl-6.5 text-xs text-muted">{GST_NOT_BUILT}</p>
       </div>
+      {stale ? <div className="border-t border-ink/10 pt-4"><StaleNotice what={STALE_PREFIX} onReload={onReload} /></div> : (
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink/10 pt-4">
         <div className="min-w-0 flex-1">{alert ? <FormAlert message={alert} /> : done ? <Saved>saved — receipts and the footer use these now</Saved> : null}</div>
         <button type="submit" disabled={busy} className={adminButton("primary", "ml-auto")}>{busy ? "saving…" : "save business details"}</button>
       </div>
+      )}
     </form>
   );
 }

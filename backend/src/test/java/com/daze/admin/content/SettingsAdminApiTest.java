@@ -10,6 +10,7 @@ import com.daze.settings.SettingsService;
 import com.daze.support.AdminTestSupport;
 import com.daze.support.TestBeans.RecordingRevalidator;
 import com.daze.support.TestClient;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
 class SettingsAdminApiTest extends AdminTestSupport {
@@ -80,6 +82,53 @@ class SettingsAdminApiTest extends AdminTestSupport {
         return m;
     }
 
+    private ResultActions saveShipping(Map<String, Object> form) throws Exception {
+        return put("shipping", form, updatedAt("shipping"));
+    }
+
+    private ResultActions saveBusiness(Map<String, Object> form) throws Exception {
+        return put("business", form, updatedAt("business"));
+    }
+
+    private ResultActions put(String doc, Map<String, Object> form, String expectedUpdatedAt) throws Exception {
+        Map<String, Object> body = new HashMap<>(form);
+        body.put("expectedUpdatedAt", expectedUpdatedAt);
+        return admin.put(SETTINGS + "/" + doc, body);
+    }
+
+    private String updatedAt(String doc) throws Exception {
+        return json.readTree(admin.get(SETTINGS).andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .path(doc).path("updatedAt").asString("");
+    }
+
+    private void staleIs409(String doc, Map<String, Object> first, Map<String, Object> second, String other) throws Exception {
+        String opened = updatedAt(doc);
+        String otherOpened = updatedAt(other);
+        String next = json.readTree(put(doc, first, opened).andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .path("updatedAt").asString();
+        assertThat(Instant.parse(next)).isAfter(Instant.parse(opened));
+        put(doc, second, opened).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("these settings changed since you opened them — reload to see the latest"));
+        assertThat(updatedAt(doc)).isEqualTo(next);
+        assertThat(updatedAt(other)).isEqualTo(otherOpened); // each document has its own version
+        put(doc, second, next).andExpect(status().isOk());
+        put(doc, second, null).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.expectedUpdatedAt").exists());
+    }
+
+    @Test
+    void staleShippingSettingsIs409() throws Exception {
+        staleIs409("shipping", shipping(4900), shipping(5900), "business");
+        assertThat(settings.shipping().standardFeePaise()).isEqualTo(5900);
+    }
+
+    @Test
+    void staleBusinessSettingsIs409() throws Exception {
+        Map<String, Object> second = business(false);
+        second.put("legalName", "Dazé Two LLP");
+        staleIs409("business", business(false), second, "shipping");
+        assertThat(settings.business().legalName()).isEqualTo("Dazé Two LLP");
+    }
+
     @Test
     void readsBoth() throws Exception {
         admin.get(SETTINGS).andExpect(status().isOk())
@@ -102,7 +151,7 @@ class SettingsAdminApiTest extends AdminTestSupport {
 
     @Test
     void gstEnableRefused() throws Exception {
-        admin.put(SETTINGS + "/business", business(true)).andExpect(status().isBadRequest())
+        saveBusiness(business(true)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("GST invoices aren't built yet — leave this off until the developer adds them"));
         assertThat(settings.business().gstEnabled()).isFalse();
     }
@@ -112,7 +161,7 @@ class SettingsAdminApiTest extends AdminTestSupport {
         client().get("/api/site").andExpect(jsonPath("$.footer.legalName").value("Dazé")); // warm the cache
         Map<String, Object> b = business(false);
         b.put("gstin", "27abcde1234f1z5");
-        admin.put(SETTINGS + "/business", b).andExpect(status().isOk())
+        saveBusiness(b).andExpect(status().isOk())
                 .andExpect(jsonPath("$.gstin").value("27ABCDE1234F1Z5"));
         client().get("/api/site").andExpect(status().isOk())
                 .andExpect(jsonPath("$.footer.legalName").value("Dazé Clothing LLP"))
@@ -125,7 +174,7 @@ class SettingsAdminApiTest extends AdminTestSupport {
         bad.put("gstin", "27ABCDE1234F1Z");
         bad.put("registrationLine", "x".repeat(121));
         bad.put("registeredAddress", "x".repeat(301));
-        admin.put(SETTINGS + "/business", bad).andExpect(status().isBadRequest())
+        saveBusiness(bad).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.legalName").exists()).andExpect(jsonPath("$.errors.gstin").exists())
                 .andExpect(jsonPath("$.errors.registrationLine").exists()).andExpect(jsonPath("$.errors.registeredAddress").exists());
     }
@@ -134,7 +183,7 @@ class SettingsAdminApiTest extends AdminTestSupport {
     void badPincodeIs400() throws Exception {
         Map<String, Object> s = shipping(4900);
         s.put("originPincode", "012345");
-        admin.put(SETTINGS + "/shipping", s).andExpect(status().isBadRequest())
+        saveShipping(s).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.originPincode").exists());
         assertThat(settings.shipping().standardFeePaise()).isEqualTo(9900);
     }
@@ -149,7 +198,7 @@ class SettingsAdminApiTest extends AdminTestSupport {
         s.put("returnAddress", "x".repeat(301));
         s.put("packageLengthCm", 0);
         s.put("packageBreadthCm", 201);
-        admin.put(SETTINGS + "/shipping", s).andExpect(status().isBadRequest())
+        saveShipping(s).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.standardFeePaise").exists()).andExpect(jsonPath("$.errors.expressFeePaise").exists())
                 .andExpect(jsonPath("$.errors.freeShippingThresholdPaise").exists()).andExpect(jsonPath("$.errors.markupPaise").exists())
                 .andExpect(jsonPath("$.errors.pickupLocation").exists()).andExpect(jsonPath("$.errors.returnAddress").exists())
@@ -167,7 +216,7 @@ class SettingsAdminApiTest extends AdminTestSupport {
         Map<String, Object> s = shipping(4900);
         s.put("originPincode", "");
         s.put("pickupLocation", "  ");
-        admin.put(SETTINGS + "/shipping", s).andExpect(status().isOk())
+        saveShipping(s).andExpect(status().isOk())
                 .andExpect(jsonPath("$.standardFeePaise").value(4900))
                 .andExpect(jsonPath("$.originPincode").doesNotExist());
 
@@ -177,8 +226,8 @@ class SettingsAdminApiTest extends AdminTestSupport {
 
     @Test
     void audited() throws Exception {
-        admin.put(SETTINGS + "/shipping", shipping(5900)).andExpect(status().isOk());
-        admin.put(SETTINGS + "/business", business(false)).andExpect(status().isOk());
+        saveShipping(shipping(5900)).andExpect(status().isOk());
+        saveBusiness(business(false)).andExpect(status().isOk());
         List<String> rows = jdbc.sql("""
                         select jsonb_build_object('id', entity_id, 'before', before, 'after', after)::text from audit_log
                         where action = :a and admin_user_id = :u order by created_at, entity_id""")

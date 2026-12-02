@@ -37,5 +37,6 @@ describe("OverviewCards", () => {
 
     expect(screen.getByRole("link", { name: /4\s*to pack/ })).toHaveAttribute("href", "/k7Qp-2vX_9mLr4Tz/orders");
     expect(screen.getByRole("link", { name: /1\s*needs attention/ })).toHaveAttribute("href", "/k7Qp-2vX_9mLr4Tz/orders?tab=needs-attention");
+    expect(screen.getByRole("link", { name: /0\s*pending refunds/ })).toHaveAttribute("href", "/k7Qp-2vX_9mLr4Tz/orders?tab=pending-refunds");
   });
 });
