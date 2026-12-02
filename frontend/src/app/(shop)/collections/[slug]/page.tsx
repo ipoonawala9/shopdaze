@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { CollectionChips } from "@/components/collections/CollectionChips";
+import { JoinTheClub } from "@/components/home/JoinTheClub";
 import { ShopResults } from "@/components/product/ShopResults";
 import { GridSkeleton } from "@/components/ui/Skeletons";
 import { formatPaise } from "@/lib/format";
@@ -26,8 +29,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 /** The collection is themed as a café menu, so its intro is set like one. */
 async function MenuCard({ slug }: { slug: string }) {
   const page = await serverFetch<ProductPage>(`/api/products?collection=${encodeURIComponent(slug)}&pageSize=12`);
+  if (!page.items.length) return null;
   return (
-    <ul className="mx-auto max-w-xl space-y-2 rounded-3xl border border-line bg-white/60 px-6 py-6 text-sm">
+    <ul className="mx-auto mt-8 max-w-xl space-y-2 rounded-3xl border border-line bg-white/60 px-6 py-6 text-sm">
       {page.items.map((p) => (
         <li key={p.slug} className="flex items-baseline gap-2">
           <a href={`/products/${p.slug}`} className="lowercase hover:text-pink-deep">{p.name}</a>
@@ -44,15 +48,29 @@ async function CollectionView({ params, searchParams }: Props) {
   const { slug } = await params;
   const collection = await load(slug);
   if (!collection) notFound();
+  const soon = collection.state === "COMING_SOON";
   return (
     <>
+      {collection.bannerUrl && (
+        <div className="relative mb-10 aspect-[4/3] overflow-hidden rounded-3xl bg-blush sm:aspect-[21/9]">
+          <Image src={collection.bannerUrl} alt="" fill priority sizes="(min-width:1280px) 1232px, 100vw" className="object-cover" />
+        </div>
+      )}
       <header className="mb-12 text-center">
-        <p className="text-xs lowercase tracking-wide text-pink-deep">collection</p>
-        <h1 className="mt-1 text-5xl lowercase sm:text-6xl">{collection.name}</h1>
+        <CollectionChips collection={collection} className="justify-center" />
+        <h1 className="mt-2 text-5xl lowercase sm:text-6xl">{collection.name}</h1>
         {collection.description && <p className="mx-auto mt-3 max-w-lg text-muted">{collection.description}</p>}
-        <div className="mt-8"><MenuCard slug={slug} /></div>
+        {soon ? (
+          <>
+            <p className="mx-auto mt-3 max-w-lg font-display text-2xl lowercase text-pink-deep">{collection.teaser || "coming soon"}</p>
+            <div className="mx-auto mt-10 max-w-md">
+              <h2 className="mb-3 text-xl lowercase">be the first to know</h2>
+              <JoinTheClub compact />
+            </div>
+          </>
+        ) : <MenuCard slug={slug} />}
       </header>
-      <ShopResults searchParams={searchParams} basePath={`/collections/${slug}`} collection={slug} />
+      {!soon && <ShopResults searchParams={searchParams} basePath={`/collections/${slug}`} collection={slug} />}
     </>
   );
 }

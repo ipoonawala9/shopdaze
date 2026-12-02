@@ -119,6 +119,15 @@ class CatalogApiTest extends CatalogTestSupport {
     }
 
     @Test
+    void christmasIsListedAsComingSoon() throws Exception {
+        api("/api/collections")
+                .andExpect(jsonPath("$[?(@.slug == 'christmas')].state").value("COMING_SOON"))
+                .andExpect(jsonPath("$[?(@.slug == 'christmas')].teaser").value("coming soon"))
+                .andExpect(jsonPath("$[?(@.slug == 'whats-on-the-menu')].bannerUrl").value("/lifestyle/group-1.webp"));
+        api("/api/products?collection=christmas").andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test
     void malformedFiltersAreRejectedOrClamped() throws Exception {
         api("/api/products?minPrice=abc").andExpect(status().isBadRequest());
         api("/api/products?sort=bogus").andExpect(status().isBadRequest());

@@ -27,7 +27,16 @@ export type ProductDetail = ProductCardData & {
 };
 
 export type Category = { slug: string; name: string; imageUrl: string | null; productCount: number };
-export type Collection = { slug: string; name: string; description: string | null; bannerUrl: string | null };
+export type Collection = {
+  slug: string;
+  name: string;
+  description: string | null;
+  bannerUrl: string | null;
+  isNew: boolean;
+  discountPercent: number | null;
+  state: "LIVE" | "COMING_SOON";
+  teaser: string | null;
+};
 export type Suggestion = { slug: string; name: string; image: string | null; salePrice: number };
 export type SiteContent = { key: string; title: string; bodyMarkdown: string; updatedAt: string };
 
