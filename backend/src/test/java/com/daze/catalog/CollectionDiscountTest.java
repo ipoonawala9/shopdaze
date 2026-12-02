@@ -211,6 +211,7 @@ class CollectionDiscountTest extends AdminTestSupport {
 
         Map<String, Object> off = form(c.get("name").asString(), null, "LIVE");
         off.put("slug", c.get("slug").asString());
+        off.put("expectedUpdatedAt", c.get("updatedAt").asString());
         admin.put("/api/admin/collections/" + c.get("id").asString(), off).andExpect(status().isOk())
                 .andExpect(jsonPath("$.discountPercent").doesNotExist());
         expectDetailPrice(SALE);

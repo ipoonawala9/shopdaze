@@ -24,6 +24,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class CollectionAdminService {
 
     static final String SLUG_TAKEN = "another collection already uses this link";
+    static final String STALE = "this collection changed since you opened it — reload to see the latest";
     static final String HAS_PRODUCTS = "move this collection's products out first";
     private static final String NOT_FOUND = "collection not found";
 
@@ -87,13 +88,17 @@ public class CollectionAdminService {
         try {
             view = tx.execute(status -> {
                 AdminCollectionView before = lockAndLoad(id);
+                if (!before.updatedAt().equals(form.expectedUpdatedAt())) {
+                    throw new ConflictException(STALE);
+                }
                 String slug = c.slug() == null ? before.slug() : c.slug();
                 if (slugTaken(slug, id)) {
                     throw new ConflictException(SLUG_TAKEN);
                 }
                 jdbc.sql("""
                                 update collections set slug = :slug, name = :name, description = :description, banner_url = :banner,
-                                  sort_order = :sort, is_new = :isNew, discount_percent = :discount, state = :state, teaser = :teaser
+                                  sort_order = :sort, is_new = :isNew, discount_percent = :discount, state = :state, teaser = :teaser,
+                                  updated_at = greatest(now(), updated_at + interval '1 microsecond')
                                 where id = :id""")
                         .param("slug", slug).param("name", c.name()).param("description", c.description())
                         .param("banner", c.bannerUrl()).param("sort", c.sortOrder()).param("isNew", c.isNew())
@@ -129,13 +134,14 @@ public class CollectionAdminService {
 
     private static final String SELECT = """
             select c.id, c.slug, c.name, c.description, c.banner_url, c.sort_order, c.is_new, c.discount_percent, c.state, c.teaser,
-                   (select count(*) from product_collections pc where pc.collection_id = c.id) as product_count
+                   c.updated_at, (select count(*) from product_collections pc where pc.collection_id = c.id) as product_count
             from collections c""";
 
     private static final org.springframework.jdbc.core.RowMapper<AdminCollectionView> MAPPER = (rs, i) -> new AdminCollectionView(
             rs.getObject("id", UUID.class), rs.getString("slug"), rs.getString("name"), rs.getString("description"),
             rs.getString("banner_url"), rs.getInt("sort_order"), rs.getLong("product_count"), rs.getBoolean("is_new"),
-            rs.getObject("discount_percent", Integer.class), rs.getString("state"), rs.getString("teaser"));
+            rs.getObject("discount_percent", Integer.class), rs.getString("state"), rs.getString("teaser"),
+            rs.getTimestamp("updated_at").toInstant());
 
     private AdminCollectionView load(UUID id) {
         return jdbc.sql(SELECT + " where c.id = :id").param("id", id).query(MAPPER).optional()
@@ -201,6 +207,9 @@ public class CollectionAdminService {
             errors.add("state", "the state is live, coming soon or hidden");
         }
         String teaser = Fields.line(errors, "teaser", f.teaser(), 0, 120);
+        if (!creating && f.expectedUpdatedAt() == null) {
+            errors.add("expectedUpdatedAt", "reload the page and try again");
+        }
         errors.throwIfAny();
         return new Clean(name, slug, description.isEmpty() ? null : description, banner, f.sortOrder(), f.isNew(),
                 f.discountPercent(), state, teaser.isEmpty() ? null : teaser);

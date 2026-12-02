@@ -213,13 +213,18 @@ public class ProductAdminService {
         return view;
     }
 
-    public AdminProductView setStatus(UUID actor, UUID id, String requested) {
+    public AdminProductView setStatus(UUID actor, UUID id, String requested, Instant expectedUpdatedAt) {
         String target = requested == null ? "" : requested.trim().toUpperCase(java.util.Locale.ROOT);
         if (!STATUSES.contains(target)) {
             throw new BadRequestException("status must be DRAFT, ACTIVE or ARCHIVED");
         }
+        if (expectedUpdatedAt == null) {
+            throw new BadRequestException("reload this product and try again");
+        }
         AdminProductView view = tx.execute(status -> {
-            lock(id);
+            if (!lock(id).updatedAt().equals(expectedUpdatedAt.truncatedTo(ChronoUnit.MICROS))) {
+                throw new ConflictException(STALE);
+            }
             if (target.equals("ACTIVE")) {
                 long images = jdbc.sql("select count(*) from product_images where product_id = :id and kind = 'IMAGE'").param("id", id).query(Long.class).single();
                 if (images == 0) {

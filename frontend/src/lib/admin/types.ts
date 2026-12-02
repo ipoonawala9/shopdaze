@@ -48,15 +48,17 @@ export type CollectionState = "LIVE" | "COMING_SOON" | "HIDDEN";
 export type AdminCollectionView = {
   id: string; slug: string; name: string; description: string | null; bannerUrl: string | null; sortOrder: number; productCount: number;
   isNew: boolean; discountPercent: number | null; state: CollectionState; teaser: string | null;
+  updatedAt: string;
 };
 
 /* ---- orders (`/api/admin/orders`, `/refunds`, `/pickups`) ---- */
 
 export type OrderKind = "SALE" | "EXCHANGE";
 
+/** `refundPending`: an admin's refund waits on Razorpay, so the order can't be shipped until it's settled. */
 export type AdminOrderRow = {
   number: string; createdAt: string; status: OrderStatus; label: string; kind: OrderKind; customerName: string; email: string;
-  totalPaise: number; itemCount: number; shipmentStatus: ShipmentStatus | null;
+  totalPaise: number; itemCount: number; shipmentStatus: ShipmentStatus | null; refundPending: boolean;
 };
 
 export type TrackingEvent = { at: string | null; status: string; location: string | null; detail: string | null };

@@ -20,6 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
 class ProductAdminApiTest extends AdminTestSupport {
@@ -92,6 +93,11 @@ class ProductAdminApiTest extends AdminTestSupport {
 
     private JsonNode view(String id) throws Exception {
         return json.readTree(admin.get(PRODUCTS + "/" + id).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    /** Changes the status of the product as it is now. */
+    private ResultActions changeStatus(String id, String status) throws Exception {
+        return admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", status, "expectedUpdatedAt", view(id).get("updatedAt").asString()));
     }
 
     private void addImage(String id) {
@@ -174,7 +180,7 @@ class ProductAdminApiTest extends AdminTestSupport {
     @Test
     void publishWithoutImageIs409() throws Exception {
         JsonNode p = create(form("No Photo " + unique()));
-        admin.post(PRODUCTS + "/" + p.get("id").asString() + "/status", Map.of("status", "ACTIVE"))
+        changeStatus(p.get("id").asString(), "ACTIVE")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("add at least one photo before publishing"));
     }
@@ -188,7 +194,7 @@ class ProductAdminApiTest extends AdminTestSupport {
         client().get("/api/products/" + slug).andExpect(status().isNotFound());
         revalidator.clear();
 
-        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isOk())
+        changeStatus(id, "ACTIVE").andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACTIVE"))
                 .andExpect(jsonPath("$.firstPublishedAt").isNotEmpty());
         client().get("/api/products/" + slug).andExpect(status().isOk()).andExpect(jsonPath("$.name").value(p.get("name").asString()));
@@ -220,6 +226,30 @@ class ProductAdminApiTest extends AdminTestSupport {
     }
 
     @Test
+    void staleStatusChangeIs409() throws Exception {
+        JsonNode p = create(form("Stale Status " + unique()));
+        String id = p.get("id").asString();
+        addImage(id);
+        // another admin edits it: publishing what this admin was looking at must not publish that unseen edit
+        Map<String, Object> f = form("Stale Status Edited " + unique());
+        f.put("slug", p.get("slug").asString());
+        f.put("expectedUpdatedAt", p.get("updatedAt").asString());
+        String edited = json.readTree(admin.put(PRODUCTS + "/" + id, f).andExpect(status().isOk()).andReturn().getResponse().getContentAsString())
+                .get("updatedAt").asString();
+        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "ACTIVE", "expectedUpdatedAt", p.get("updatedAt").asString()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("this product changed since you opened it — reload to see the latest"));
+        assertThat(view(id).get("status").asString()).isEqualTo("DRAFT");
+        assertThat(audits(AuditService.Actions.PRODUCT_STATUS_CHANGED, id)).isZero();
+        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("reload this product and try again"));
+        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "ACTIVE", "expectedUpdatedAt", edited))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ACTIVE"));
+        // and the status change itself makes an older form stale
+        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "DRAFT", "expectedUpdatedAt", edited)).andExpect(status().isConflict());
+    }
+
+    @Test
     void slugLockedAfterPublish() throws Exception {
         JsonNode p = create(form("Locked " + unique()));
         String id = p.get("id").asString();
@@ -231,7 +261,7 @@ class ProductAdminApiTest extends AdminTestSupport {
         admin.put(PRODUCTS + "/" + id, f).andExpect(status().isOk()).andExpect(jsonPath("$.slug").value(newSlug));
 
         addImage(id);
-        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "ACTIVE")).andExpect(status().isOk());
+        changeStatus(id, "ACTIVE").andExpect(status().isOk());
         Map<String, Object> g = form("Locked " + unique());
         g.put("slug", "locked-other-" + unique());
         g.put("expectedUpdatedAt", view(id).get("updatedAt").asString());
@@ -250,9 +280,9 @@ class ProductAdminApiTest extends AdminTestSupport {
     void draftAndArchivedAreAlwaysAllowed() throws Exception {
         JsonNode p = create(form("Shelved " + unique()));
         String id = p.get("id").asString();
-        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "ARCHIVED")).andExpect(status().isOk());
-        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "DRAFT")).andExpect(status().isOk());
-        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "SOLD")).andExpect(status().isBadRequest());
+        changeStatus(id, "ARCHIVED").andExpect(status().isOk());
+        changeStatus(id, "DRAFT").andExpect(status().isOk());
+        changeStatus(id, "SOLD").andExpect(status().isBadRequest());
     }
 
     @Test
@@ -286,7 +316,7 @@ class ProductAdminApiTest extends AdminTestSupport {
         client().get("/api/products/lemonade-set").andExpect(status().isOk());
         String id = jdbc.sql("select id from products where slug = 'lemonade-set'").query(UUID.class).single().toString();
 
-        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "ARCHIVED")).andExpect(status().isOk());
+        changeStatus(id, "ARCHIVED").andExpect(status().isOk());
         client().get("/api/products/lemonade-set").andExpect(status().isNotFound());
         shopper.get("/api/account/orders/" + placed.number()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].slug").value("lemonade-set"));
@@ -306,7 +336,7 @@ class ProductAdminApiTest extends AdminTestSupport {
         admin.put(PRODUCTS + "/" + id, f).andExpect(status().isOk());
         assertThat(audits(AuditService.Actions.PRODUCT_UPDATED, id)).isEqualTo(1);
 
-        admin.post(PRODUCTS + "/" + id + "/status", Map.of("status", "ARCHIVED")).andExpect(status().isOk());
+        changeStatus(id, "ARCHIVED").andExpect(status().isOk());
         assertThat(audits(AuditService.Actions.PRODUCT_STATUS_CHANGED, id)).isEqualTo(1);
 
         String variant = p.get("variants").get(0).get("id").asString();

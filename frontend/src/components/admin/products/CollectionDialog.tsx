@@ -5,14 +5,15 @@ import { ApiError } from "@/lib/api";
 import { useAdminFetch } from "@/lib/admin/api";
 import type { AdminCollectionView, CollectionState } from "@/lib/admin/types";
 import { AdminDialog } from "../AdminDialog";
-import { AdminButton, AdminField, AdminTextarea, FormAlert, adminButton } from "../AdminUi";
+import { AdminButton, AdminField, AdminTextarea, FormAlert, StaleNotice, adminButton } from "../AdminUi";
 
+const STALE_PREFIX = "this collection changed since you opened it";
 const DISCOUNT_RANGE = "the discount is 1% to 90%, or blank for none";
 
 export const COLLECTION_STATES: { value: CollectionState; label: string; hint: string }[] = [
   { value: "LIVE", label: "live", hint: "in the menu and shoppable" },
-  { value: "COMING_SOON", label: "coming soon", hint: "shows the teaser; products can't be bought yet" },
-  { value: "HIDDEN", label: "hidden", hint: "nowhere on the shop" },
+  { value: "COMING_SOON", label: "coming soon", hint: "its page shows the teaser and no products" },
+  { value: "HIDDEN", label: "hidden", hint: "its page is off the shop; products aren't" },
 ];
 
 /** null for blank, NaN for anything that isn't a whole number. */
@@ -22,9 +23,10 @@ function parseDiscount(raw: string): number | null {
   return /^\d{1,3}$/.test(s) ? Number(s) : Number.NaN;
 }
 
-/** Create or edit a collection: its name and link, the "new" flag, a collection-wide discount, its state and teaser. */
-export function CollectionDialog({ collection, onClose, onSaved }: {
-  collection?: AdminCollectionView; onClose: () => void; onSaved: (c: AdminCollectionView) => void;
+/** Create or edit a collection: its name and link, the "new" flag, a collection-wide discount, its state and teaser.
+ * Edits send back the `updatedAt` the server gave (verbatim), so a save over someone else's change is refused. */
+export function CollectionDialog({ collection, onClose, onSaved, onReload }: {
+  collection?: AdminCollectionView; onClose: () => void; onSaved: (c: AdminCollectionView) => void; onReload: () => void;
 }) {
   const adminFetch = useAdminFetch();
   const [name, setName] = useState(collection?.name ?? "");
@@ -37,6 +39,7 @@ export function CollectionDialog({ collection, onClose, onSaved }: {
   const [teaser, setTeaser] = useState(collection?.teaser ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [alert, setAlert] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const pct = parseDiscount(discount);
@@ -53,6 +56,7 @@ export function CollectionDialog({ collection, onClose, onSaved }: {
     const body = {
       name: name.trim(), slug: slug.trim() || null, description: description.trim(), bannerUrl: collection?.bannerUrl ?? null,
       sortOrder: order, isNew, discountPercent: pct, state, teaser: teaser.trim(),
+      ...(collection ? { expectedUpdatedAt: collection.updatedAt } : {}),
     };
     setBusy(true);
     setErrors({});
@@ -63,8 +67,12 @@ export function CollectionDialog({ collection, onClose, onSaved }: {
         : await adminFetch<AdminCollectionView>("/api/admin/collections", { method: "POST", json: body });
       onSaved(saved);
     } catch (err) {
-      setErrors(err instanceof ApiError ? err.errors ?? {} : {});
-      setAlert(err instanceof ApiError ? err.detail : "couldn't save — try again");
+      if (err instanceof ApiError && err.status === 409 && err.detail.startsWith(STALE_PREFIX)) {
+        setStale(true);
+      } else {
+        setErrors(err instanceof ApiError ? err.errors ?? {} : {});
+        setAlert(err instanceof ApiError ? err.detail : "couldn't save — try again");
+      }
     } finally {
       setBusy(false);
     }
@@ -110,17 +118,22 @@ export function CollectionDialog({ collection, onClose, onSaved }: {
               </label>
             ))}
           </div>
+          <p className="mt-1.5 text-xs text-muted">products keep their own status: a published one can still be found and bought. leave them as drafts until launch.</p>
           {errors.state && <p className="mt-1.5 text-xs text-pink-deep">{errors.state}</p>}
         </fieldset>
 
         <AdminField id="cd-teaser" label="teaser" maxLength={120} value={teaser} error={errors.teaser} onChange={(e) => setTeaser(e.target.value)}
           hint={`optional, up to 120 characters — e.g. “dropping 20 december” (${teaser.length}/120)`} />
 
-        <FormAlert message={alert} />
-        <div className="flex justify-end gap-2">
-          <AdminButton variant="secondary" onClick={onClose}>cancel</AdminButton>
-          <button type="submit" disabled={busy} className={adminButton("primary")}>{busy ? "saving…" : "save collection"}</button>
-        </div>
+        {stale ? <StaleNotice what={STALE_PREFIX} onReload={onReload} /> : (
+          <>
+            <FormAlert message={alert} />
+            <div className="flex justify-end gap-2">
+              <AdminButton variant="secondary" onClick={onClose}>cancel</AdminButton>
+              <button type="submit" disabled={busy} className={adminButton("primary")}>{busy ? "saving…" : "save collection"}</button>
+            </div>
+          </>
+        )}
       </form>
     </AdminDialog>
   );

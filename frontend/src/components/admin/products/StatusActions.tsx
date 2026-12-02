@@ -21,7 +21,11 @@ const ACTIONS: Record<ProductStatus, Action[]> = {
   ARCHIVED: [DRAFT],
 };
 
-/** Publish, move to draft, archive — each confirmed. A refusal (no photo yet, say) shows its reason in the dialog. */
+/**
+ * Publish, move to draft, archive — each confirmed. A refusal (no photo yet, or the product changed since it was opened)
+ * shows its reason in the dialog. Sending the version means a success changed nothing but the status, so the editor may
+ * take the new one.
+ */
 export function StatusActions({ product, onChanged }: { product: AdminProductView; onChanged: (p: AdminProductView) => void }) {
   const adminFetch = useAdminFetch();
   const [action, setAction] = useState<Action | null>(null);
@@ -34,7 +38,9 @@ export function StatusActions({ product, onChanged }: { product: AdminProductVie
       {action && (
         <ConfirmDialog title={action.title} description={action.description} confirmLabel={action.label}
           onClose={() => setAction(null)}
-          onConfirm={async () => onChanged(await adminFetch<AdminProductView>(`/api/admin/products/${product.id}/status`, { json: { status: action.to } }))} />
+          onConfirm={async () => onChanged(await adminFetch<AdminProductView>(`/api/admin/products/${product.id}/status`, {
+            json: { status: action.to, expectedUpdatedAt: product.updatedAt },
+          }))} />
       )}
     </>
   );

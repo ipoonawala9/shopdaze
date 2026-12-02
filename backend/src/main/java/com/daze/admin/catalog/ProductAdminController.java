@@ -70,7 +70,7 @@ class ProductAdminController {
 
     @PostMapping("/products/{id}/status")
     AdminProductView setStatus(@AuthenticationPrincipal AuthenticatedUser me, @PathVariable UUID id, @RequestBody StatusChange change) {
-        return products.setStatus(me.id(), id, change.status());
+        return products.setStatus(me.id(), id, change.status(), change.expectedUpdatedAt());
     }
 
     @PutMapping("/variants/{id}/stock")

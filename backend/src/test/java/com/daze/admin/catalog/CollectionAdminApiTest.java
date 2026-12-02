@@ -83,6 +83,7 @@ class CollectionAdminApiTest extends AdminTestSupport {
         Map<String, Object> f = form("Monsoon Renamed " + suffix);
         f.put("slug", c.get("slug").asString());
         f.put("bannerUrl", "/images/monsoon.jpg");
+        f.put("expectedUpdatedAt", c.get("updatedAt").asString());
         admin.put(COLLECTIONS + "/" + id, f).andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Monsoon Renamed " + suffix))
                 .andExpect(jsonPath("$.bannerUrl").value("/images/monsoon.jpg"));
@@ -140,6 +141,7 @@ class CollectionAdminApiTest extends AdminTestSupport {
 
         Map<String, Object> f = flagged("Winter Drop " + suffix, false, null, "LIVE", "  ");
         f.put("slug", slug);
+        f.put("expectedUpdatedAt", c.get("updatedAt").asString());
         admin.put(COLLECTIONS + "/" + id, f).andExpect(status().isOk())
                 .andExpect(jsonPath("$.isNew").value(false))
                 .andExpect(jsonPath("$.discountPercent").doesNotExist())
@@ -209,9 +211,36 @@ class CollectionAdminApiTest extends AdminTestSupport {
         // going live shows its products
         Map<String, Object> live = flagged(c.get("name").asString(), true, null, "LIVE", null);
         live.put("slug", slug);
+        live.put("expectedUpdatedAt", c.get("updatedAt").asString());
         admin.put(COLLECTIONS + "/" + c.get("id").asString(), live).andExpect(status().isOk());
         client().get("/api/products?collection=" + slug).andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].slug").value("cherry-berry-top"));
+    }
+
+    @Test
+    void staleEditIs409() throws Exception {
+        JsonNode c = create(form("Stale " + unique()));
+        String id = c.get("id").asString();
+        Map<String, Object> first = flagged("Stale First " + unique(), true, 20, "LIVE", null);
+        first.put("slug", c.get("slug").asString());
+        first.put("expectedUpdatedAt", c.get("updatedAt").asString());
+        JsonNode saved = json.readTree(admin.put(COLLECTIONS + "/" + id, first).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(java.time.Instant.parse(saved.get("updatedAt").asString())).isAfter(java.time.Instant.parse(c.get("updatedAt").asString()));
+
+        // a second dialog opened before that save
+        Map<String, Object> second = flagged("Stale Second " + unique(), false, null, "HIDDEN", null);
+        second.put("slug", c.get("slug").asString());
+        second.put("expectedUpdatedAt", c.get("updatedAt").asString());
+        admin.put(COLLECTIONS + "/" + id, second).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.detail").value("this collection changed since you opened it — reload to see the latest"));
+        admin.get(COLLECTIONS).andExpect(jsonPath("$[?(@.id == '" + id + "')].name").value(first.get("name")))
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].discountPercent").value(20))
+                .andExpect(jsonPath("$[?(@.id == '" + id + "')].updatedAt").value(saved.get("updatedAt").asString()));
+
+        second.put("expectedUpdatedAt", null);
+        admin.put(COLLECTIONS + "/" + id, second).andExpect(status().isBadRequest()).andExpect(jsonPath("$.errors.expectedUpdatedAt").exists());
+        second.put("expectedUpdatedAt", saved.get("updatedAt").asString());
+        admin.put(COLLECTIONS + "/" + id, second).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("HIDDEN"));
     }
 
     @Test
@@ -220,6 +249,7 @@ class CollectionAdminApiTest extends AdminTestSupport {
         String id = c.get("id").asString();
         Map<String, Object> f = flagged(c.get("name").asString(), true, 25, "COMING_SOON", "soon");
         f.put("slug", c.get("slug").asString());
+        f.put("expectedUpdatedAt", c.get("updatedAt").asString());
         revalidator.clear();
         admin.put(COLLECTIONS + "/" + id, f).andExpect(status().isOk());
         assertThat(revalidator.tags()).contains("catalog");

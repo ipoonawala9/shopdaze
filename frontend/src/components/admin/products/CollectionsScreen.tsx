@@ -78,7 +78,7 @@ export function CollectionsScreen() {
 
       {editing && (
         <CollectionDialog collection={editing === "new" ? undefined : editing} onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); reload(); }} />
+          onSaved={() => { setEditing(null); reload(); }} onReload={() => { setEditing(null); reload(); }} />
       )}
       {deleting && (
         <ConfirmDialog title={`delete ${deleting.name}?`} danger confirmLabel="delete"
