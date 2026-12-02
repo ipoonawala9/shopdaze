@@ -10,6 +10,7 @@ async function signup(page: import("@playwright/test").Page, email: string) {
   await page.goto("/signup");
   await page.getByLabel("full name").fill("Riya Test");
   await page.getByLabel("email", { exact: true }).fill(email);
+  await page.getByLabel("mobile number", { exact: true }).fill("9284830809");
   await page.getByLabel("password", { exact: true }).fill(PASSWORD);
   await page.getByRole("button", { name: "create account" }).click();
   await expect(page).toHaveURL(/\/account$/);

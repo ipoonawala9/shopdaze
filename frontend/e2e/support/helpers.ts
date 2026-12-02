@@ -30,6 +30,7 @@ export async function signupVerified(page: Page, request: APIRequestContext): Pr
   await page.goto("/signup");
   await page.getByLabel("full name").fill("Riya Test");
   await page.getByLabel("email", { exact: true }).fill(email);
+  await page.getByLabel("mobile number", { exact: true }).fill("9284830809");
   await page.getByLabel("password", { exact: true }).fill("summer-in-goa-2026");
   await page.getByRole("button", { name: "create account" }).click();
   await expect(page).toHaveURL(/\/account$/);
@@ -49,9 +50,9 @@ export async function buyOne(page: Page, slug: string, size: string): Promise<st
   await page.getByLabel("full name").fill("Riya Sharma");
   await page.getByLabel("mobile number").fill("9284830809");
   await page.getByLabel("address line 1").fill("12, Rose Villa, Hill Road");
-  await page.getByLabel("city").fill("Mumbai");
-  await page.getByLabel("state").selectOption("Maharashtra");
   await page.getByLabel("pincode", { exact: true }).fill("400050");
+  await expect(page.getByLabel("city")).toHaveValue("Mumbai"); // filled in from the pincode
+  await expect(page.getByLabel("state")).toHaveValue("Maharashtra");
   await page.getByRole("button", { name: "save address" }).click();
   await page.getByRole("button", { name: /^pay ₹/ }).click();
   await expect(page).toHaveURL(/\/orders\/DZ-\d+\?new=1$/);

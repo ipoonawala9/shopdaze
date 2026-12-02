@@ -132,6 +132,13 @@ test("invite, enrol, build a product, ship and refund an order", async ({ page, 
   await page.getByRole("button", { name: "verify" }).click();
   await expect(page.getByRole("heading", { name: "overview" })).toBeVisible();
 
+  // Take it off the shop again, so runs don't pile up there.
+  await page.goto(`${ADMIN}/products?q=${encodeURIComponent(name)}`);
+  await page.getByRole("link", { name }).first().click();
+  await page.getByRole("button", { name: "archive", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "archive", exact: true }).click();
+  await expect(page.getByText("archived", { exact: true }).first()).toBeVisible();
+
   // The audit log recorded the product.
   await page.goto(`${ADMIN}/audit?entity=product`);
   await expect(page.getByRole("table", { name: "audit log" }).getByText("product created").first()).toBeVisible();

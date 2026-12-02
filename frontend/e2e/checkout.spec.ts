@@ -25,9 +25,9 @@ test("bag to paid order with receipt", async ({ page, request }) => {
   await page.getByLabel("full name").fill("Riya Sharma");
   await page.getByLabel("mobile number").fill("9284830809");
   await page.getByLabel("address line 1").fill("12, Rose Villa, Hill Road");
-  await page.getByLabel("city").fill("Mumbai");
-  await page.getByLabel("state").selectOption("Maharashtra");
   await page.getByLabel("pincode", { exact: true }).fill("400050");
+  await expect(page.getByLabel("city")).toHaveValue("Mumbai"); // filled in from the pincode
+  await expect(page.getByLabel("state")).toHaveValue("Maharashtra");
   await page.getByRole("button", { name: "save address" }).click();
 
   const summary = page.locator("aside", { has: page.getByRole("heading", { name: "summary" }) });
