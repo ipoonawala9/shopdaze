@@ -16,7 +16,10 @@ export function useAdminMe(): AdminSession {
   return ctx;
 }
 
-/** Loads `/api/admin/me` before rendering the console; a 401 goes to sign-in (through `adminFetch`). */
+/** `adminFetch` has already sent these to sign-in: signed out (401), or a customer's or half-finished session (403). */
+const goingToSignIn = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.status === 403);
+
+/** Loads `/api/admin/me` before rendering the console; a 401 or 403 goes to sign-in (through `adminFetch`). */
 export function RequireAdmin({ children, fallback }: { children: ReactNode; fallback?: ReactNode }) {
   const adminFetch = useAdminFetch();
   const [me, setMe] = useState<AdminMe | null>(null);
@@ -27,7 +30,7 @@ export function RequireAdmin({ children, fallback }: { children: ReactNode; fall
       setMe(await adminFetch<AdminMe>("/api/admin/me"));
       setError(null);
     } catch (e) {
-      if (!(e instanceof ApiError && e.status === 401)) setError("couldn't reach the shop's server — refresh to try again");
+      if (!goingToSignIn(e)) setError("couldn't reach the shop's server — refresh to try again");
     }
   }, [adminFetch]);
 
@@ -35,7 +38,7 @@ export function RequireAdmin({ children, fallback }: { children: ReactNode; fall
     let live = true;
     adminFetch<AdminMe>("/api/admin/me")
       .then((m) => live && setMe(m))
-      .catch((e) => live && !(e instanceof ApiError && e.status === 401) && setError("couldn't reach the shop's server — refresh to try again"));
+      .catch((e) => live && !goingToSignIn(e) && setError("couldn't reach the shop's server — refresh to try again"));
     return () => {
       live = false;
     };

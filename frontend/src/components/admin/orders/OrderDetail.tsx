@@ -122,14 +122,14 @@ export function OrderDetail({ number }: { number: string }) {
             )}
             <h3 className="mb-1 text-xs lowercase text-muted">refunds</h3>
             <RefundList refunds={o.refunds} onSettled={reload} />
-            {pendingRefund && <p className="mt-2 text-xs text-muted">a refund is pending — settle it before refunding again.</p>}
+            {pendingRefund && <p className="mt-2 text-xs text-muted">a refund is pending — settle it before refunding again or shipping.</p>}
             {o.refundablePaise > 0 && !pendingRefund && (
               <p className="mt-2 text-xs text-muted">up to <Money paise={o.refundablePaise} /> can still be refunded.</p>
             )}
           </Panel>
 
           <Panel title="shipment" id="order-shipment">
-            <ShipmentPanel number={o.number} orderStatus={o.status} shipment={o.shipment} onChanged={reload} />
+            <ShipmentPanel number={o.number} orderStatus={o.status} shipment={o.shipment} refundPending={pendingRefund} onChanged={reload} />
           </Panel>
 
           {o.exchanges.length > 0 && (

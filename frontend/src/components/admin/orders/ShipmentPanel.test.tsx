@@ -61,4 +61,22 @@ describe("ShipmentPanel", () => {
     }
     await waitFor(() => expect(screen.queryByRole("link", { name: /print label/ })).not.toBeInTheDocument());
   });
+
+  it("aPendingRefundHoldsTheShipment", () => {
+    renderAdmin(<ShipmentPanel number="DZ-1042" orderStatus="PAID" shipment={null} refundPending onChanged={vi.fn()} />);
+    expect(screen.getByText("a refund is pending — settle it before shipping.")).toBeInTheDocument();
+    for (const name of ["create shipment", "record an existing waybill"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it("aRefundedOrderWaitingForPickupMustBeCancelled", async () => {
+    const user = userEvent.setup();
+    renderAdmin(<ShipmentPanel number="DZ-1042" orderStatus="REFUNDED" onChanged={vi.fn()}
+      shipment={{ orderNumber: "DZ-1042", status: "MANIFESTED", waybill: "1234567890", failureReason: null, events: [] }} />);
+    expect(screen.getByText("refunded — cancel this shipment with the courier, then mark it cancelled")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /print label/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "mark cancelled" }));
+    expect(screen.queryByText(/ship it again/)).not.toBeInTheDocument();
+  });
 });

@@ -60,6 +60,44 @@ describe("adminFetch", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("aForbiddenCallRechecksTheSession", async () => {
+    // Signed in on the shop in another tab: the shared session is now a customer's.
+    let meStatus = 403;
+    const fetchMock = vi.fn().mockImplementation(async (url: string) =>
+      url === "/api/admin/me" && meStatus === 200 ? json(200, { id: "a-1" }) : json(403, { status: 403, detail: "forbidden" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const onUnauthorised = vi.fn();
+    const requestStepUp = vi.fn();
+    const adminFetch = createAdminFetch({ onUnauthorised, requestStepUp });
+
+    await expect(adminFetch("/api/admin/orders")).rejects.toMatchObject({ status: 403 });
+    await vi.waitFor(() => expect(onUnauthorised).toHaveBeenCalledTimes(1));
+    expect(fetchMock.mock.calls.map(([u]) => u)).toEqual(["/api/admin/orders", "/api/admin/me"]);
+    expect(requestStepUp).not.toHaveBeenCalled();
+
+    // Still an admin (the call itself is what's refused): stays where it is.
+    onUnauthorised.mockReset();
+    meStatus = 200;
+    await expect(adminFetch("/api/admin/orders")).rejects.toMatchObject({ status: 403 });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(onUnauthorised).not.toHaveBeenCalled();
+
+    // A refusal on the sign-in routes belongs to the form.
+    await expect(adminFetch("/api/admin/auth/verify", { json: { code: "000000" } })).rejects.toMatchObject({ status: 403 });
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+    expect(onUnauthorised).not.toHaveBeenCalled();
+  });
+
+  it("aForbiddenMeGoesToLogin", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => json(403, { status: 403, detail: "forbidden" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const onUnauthorised = vi.fn();
+    const adminFetch = createAdminFetch({ onUnauthorised, requestStepUp: vi.fn() });
+    await expect(adminFetch("/api/admin/me")).rejects.toMatchObject({ status: 403 });
+    expect(onUnauthorised).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("unauthorisedRedirectsToLogin", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => json(401, { status: 401, detail: "sign in" })));
     const wrapper = ({ children }: { children: ReactNode }) =>

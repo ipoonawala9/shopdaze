@@ -9,10 +9,14 @@ import { AdminDialog } from "../AdminDialog";
 import { AdminButton, AdminField, FormAlert, adminButton } from "../AdminUi";
 import { Money, formatMoney } from "../Money";
 
+/** The API's own 503 says the refund is recorded as pending; anyone else's 503 says nothing about it. */
+const isRecordedPending = (e: ApiError) => e.status === 503 && e.detail.includes("settle it here");
+
 /**
  * A manual refund through Razorpay (it asks for a fresh password or code first). The button stays disabled while the
  * request runs: the API has no idempotency key, so a double tap must not send two. If Razorpay doesn't answer, the
  * refund is recorded as pending and the message says to settle it once the Razorpay dashboard shows what happened.
+ * Any other 5xx (the proxy lost the API, a platform timeout) is like no answer at all: the refund may have been made.
  */
 export function RefundDialog({ number, refundablePaise, canRestock, onClose, onRefunded }: {
   number: string; refundablePaise: number; canRestock: boolean; onClose: () => void; onRefunded: () => void;
@@ -24,7 +28,7 @@ export function RefundDialog({ number, refundablePaise, canRestock, onClose, onR
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
-  // After a network error we can't know whether the refund was made, so this dialog never sends again.
+  // After a network error or a 5xx we can't know whether the refund was made, so this dialog never sends again.
   const [locked, setLocked] = useState(false);
 
   const paise = rupeesToPaise(amount);
@@ -50,14 +54,14 @@ export function RefundDialog({ number, refundablePaise, canRestock, onClose, onR
       onRefunded();
       onClose();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 503) {
+      if (err instanceof ApiError && isRecordedPending(err)) {
         // Recorded as PENDING: the order now shows it with "settle".
         setPending(err.detail);
         onRefunded();
-      } else if (err instanceof ApiError) {
+      } else if (err instanceof ApiError && err.status < 500) {
         setError(err.detail);
       } else {
-        // No answer: the refund may or may not exist. Reload the order to show what the server has, and don't resend.
+        // No usable answer: the refund may or may not exist. Reload the order to show what the server has, and don't resend.
         setLocked(true);
         setError("couldn't reach the shop's server, so this refund may or may not have gone through — the order has been reloaded; check its refunds before trying again");
         onRefunded();
@@ -83,7 +87,7 @@ export function RefundDialog({ number, refundablePaise, canRestock, onClose, onR
         <AdminField id="refund-amount" label="amount (₹)" inputMode="decimal" value={amount} onChange={(e) => changeAmount(e.target.value)}
           error={amount && !amountOk ? `between ₹1 and ${formatMoney(refundablePaise)}` : undefined} />
         <AdminField id="refund-reason" label="reason" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)}
-          hint="for your records and the audit log — at least 3 characters" />
+          hint="the customer sees this in their email — at least 3 characters" />
         <label className={`flex items-start gap-2.5 text-sm ${restockAllowed ? "" : "text-ink/45"}`}>
           <input type="checkbox" className="mt-0.5 h-4 w-4 accent-pink-deep" disabled={!restockAllowed} checked={restock && restockAllowed}
             onChange={(e) => setRestock(e.target.checked)} aria-describedby="refund-restock-hint" />
@@ -110,7 +114,7 @@ const REFUND_TONE: Record<string, string> = {
   PENDING: "bg-[#fbeed6] text-[#7a4f0e]", SUCCEEDED: "bg-[#e4eee1] text-[#355a30]", FAILED: "bg-ink/[0.06] text-ink/60",
 };
 
-/** The order's refunds, oldest first. A pending manual refund gets "settle" once the Razorpay dashboard shows the outcome. */
+/** The order's refunds, oldest first. A pending refund, manual or automatic, gets "settle" once the Razorpay dashboard shows the outcome. */
 export function RefundList({ refunds, onSettled }: { refunds: RefundView[]; onSettled: () => void }) {
   const [settling, setSettling] = useState<RefundView | null>(null);
   if (refunds.length === 0) return <p className="text-sm text-muted">no refunds</p>;
@@ -124,7 +128,7 @@ export function RefundList({ refunds, onSettled }: { refunds: RefundView[]; onSe
             <span className="text-xs text-muted">{r.kind === "AUTO" ? "automatic" : "manual"} · {formatWhen(r.createdAt)}</span>
             {r.reason && <span className="basis-full text-xs text-ink/70">{r.reason}</span>}
             {r.razorpayRefundId && <span className="basis-full font-mono text-xs text-muted">{r.razorpayRefundId}</span>}
-            {r.status === "PENDING" && r.kind === "MANUAL" && (
+            {r.status === "PENDING" && (
               <AdminButton variant="secondary" className="ml-auto" onClick={() => setSettling(r)}>settle</AdminButton>
             )}
           </li>

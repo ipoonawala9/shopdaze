@@ -41,6 +41,7 @@ export function OrderTable({ rows, empty }: { rows: AdminOrderRow[]; empty: stri
         <span className="inline-flex flex-wrap justify-end gap-1 sm:justify-start">
           <StatusChip kind="order" status={r.status} />
           {r.shipmentStatus && <StatusChip kind="shipment" status={r.shipmentStatus} />}
+          {r.refundPending && <span className="rounded-full bg-[#fbeed6] px-2 py-0.5 text-xs lowercase text-[#7a4f0e]">refund pending — don&apos;t ship</span>}
         </span>
       ) },
     ]} />

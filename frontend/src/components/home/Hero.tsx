@@ -118,8 +118,8 @@ export function Hero({ slides }: { slides: HeroSlide[] }) {
       aria-label="featured"
       aria-roledescription={many ? "carousel" : undefined}
       className="relative isolate h-[100svh] min-h-[540px] w-full overflow-hidden bg-blush"
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
+      onPointerEnter={(e) => setHovered(e.pointerType === "mouse")} // a tap "enters" but never leaves
+      onPointerLeave={() => setHovered(false)}
       onFocus={onFocus}
       onBlur={onBlur}
       onKeyDown={onKeyDown}

@@ -76,10 +76,23 @@ describe("Hero", () => {
   it("pausesWhileHovered", () => {
     vi.useFakeTimers();
     render(<Hero slides={[slide(1), slide(2)]} />);
-    fireEvent.mouseEnter(screen.getByRole("region", { name: "featured" }));
+    const region = screen.getByRole("region", { name: "featured" });
+    fireEvent.pointerEnter(region, { pointerType: "mouse" });
     act(() => vi.advanceTimersByTime(20_000));
     expect(current()).toBe("0");
-    fireEvent.mouseLeave(screen.getByRole("region", { name: "featured" }));
+    fireEvent.pointerLeave(region, { pointerType: "mouse" });
+    act(() => vi.advanceTimersByTime(7_500));
+    expect(current()).toBe("1");
+  });
+
+  it("aTapDoesNotPauseIt", () => {
+    vi.useFakeTimers();
+    render(<Hero slides={[slide(1), slide(2)]} />);
+    const region = screen.getByRole("region", { name: "featured" });
+    // What a phone sends for a tap: touch pointer events, then emulated mouse events that never "leave".
+    fireEvent.pointerEnter(region, { pointerType: "touch" });
+    fireEvent.pointerLeave(region, { pointerType: "touch" });
+    fireEvent.mouseEnter(region);
     act(() => vi.advanceTimersByTime(7_500));
     expect(current()).toBe("1");
   });

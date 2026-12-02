@@ -13,10 +13,11 @@ type Mode = "idle" | "record" | "cancel";
 /**
  * The order's shipment with Delhivery. Nothing yet (or a failed or cancelled attempt): create one, or record a waybill
  * made in Delhivery One. Manifested: print the label, or mark it cancelled if it was cancelled in Delhivery One. After
- * pickup: where it is. Each action's button stays disabled while it runs; a carrier timeout's message is shown as sent.
+ * pickup: where it is. A pending refund holds shipping until it's settled; a refunded order still waiting for pickup must
+ * be cancelled, not labelled. Each action's button stays disabled while it runs; a carrier timeout's message is shown as sent.
  */
-export function ShipmentPanel({ number, orderStatus, shipment, onChanged }: {
-  number: string; orderStatus: OrderStatus; shipment: ShipmentView | null; onChanged: (s: ShipmentView) => void;
+export function ShipmentPanel({ number, orderStatus, shipment, refundPending = false, onChanged }: {
+  number: string; orderStatus: OrderStatus; shipment: ShipmentView | null; refundPending?: boolean; onChanged: (s: ShipmentView) => void;
 }) {
   const adminFetch = useAdminFetch();
   const [mode, setMode] = useState<Mode>("idle");
@@ -26,7 +27,9 @@ export function ShipmentPanel({ number, orderStatus, shipment, onChanged }: {
   const [error, setError] = useState<string | null>(null);
   const path = `/api/admin/orders/${encodeURIComponent(number)}/shipment`;
   const status = shipment?.status ?? null;
-  const canCreate = orderStatus === "PAID" && (status === null || status === "FAILED" || status === "CANCELLED");
+  const refunded = orderStatus === "REFUNDED";
+  const shippable = orderStatus === "PAID" && (status === null || status === "FAILED" || status === "CANCELLED");
+  const canCreate = shippable && !refundPending;
 
   async function run(e: FormEvent | null, url: string, json: unknown) {
     e?.preventDefault();
@@ -61,6 +64,7 @@ export function ShipmentPanel({ number, orderStatus, shipment, onChanged }: {
       {!shipment && orderStatus !== "PAID" && <p className="text-muted">nothing to ship — the order isn&apos;t paid.</p>}
       {status === "CREATING" && <p className="text-muted">being created with Delhivery — refresh in a moment.</p>}
 
+      {shippable && refundPending && <p className="text-pink-deep">a refund is pending — settle it before shipping.</p>}
       {canCreate && mode === "idle" && (
         <div className="flex flex-wrap gap-2">
           <AdminButton onClick={() => run(null, path, {})} disabled={busy}>{busy ? "creating…" : "create shipment"}</AdminButton>
@@ -80,15 +84,19 @@ export function ShipmentPanel({ number, orderStatus, shipment, onChanged }: {
 
       {status === "MANIFESTED" && mode !== "cancel" && (
         <div className="flex flex-wrap gap-2">
-          <a href={`${path}/label`} target="_blank" rel="noopener noreferrer" className={adminButton("primary")}>
-            print label <span aria-hidden="true">↗</span>
-          </a>
+          {refunded ? (
+            <p className="basis-full text-pink-deep">refunded — cancel this shipment with the courier, then mark it cancelled</p>
+          ) : (
+            <a href={`${path}/label`} target="_blank" rel="noopener noreferrer" className={adminButton("primary")}>
+              print label <span aria-hidden="true">↗</span>
+            </a>
+          )}
           <AdminButton variant="secondary" onClick={() => { setMode("cancel"); setError(null); }}>mark cancelled</AdminButton>
         </div>
       )}
       {status === "MANIFESTED" && mode === "cancel" && (
         <form onSubmit={(e) => run(e, `${path}/cancel`, { reason: reason.trim() })} className="space-y-3">
-          <p className="text-muted">cancel it in Delhivery One first — this only records that it&apos;s cancelled, so you can ship it again.</p>
+          <p className="text-muted">cancel it in Delhivery One first — this only records that it&apos;s cancelled{refunded ? "" : ", so you can ship it again"}.</p>
           <AdminField id={`cancel-${number}`} label="why it was cancelled" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
           <div className="flex gap-2">
             <button type="submit" disabled={busy || !reason.trim()} className={adminButton("primary")}>{busy ? "saving…" : "mark as cancelled"}</button>

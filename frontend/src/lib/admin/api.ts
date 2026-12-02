@@ -20,17 +20,32 @@ type Deps = {
 const isAuthRoute = (path: string) => path.startsWith("/api/admin/auth/");
 const needsStepUp = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 403 && e.body?.code === "STEP_UP_REQUIRED";
 
+const ME = "/api/admin/me";
+
 /**
  * `apiFetch` for the console: a 401 outside the sign-in routes sends the admin to sign in again, and a 403
- * `STEP_UP_REQUIRED` asks for the password or a code and then retries the request once.
+ * `STEP_UP_REQUIRED` asks for the password or a code and then retries the request once. Any other 403 may mean the
+ * session isn't an admin's any more (signed in on the shop in another tab, or 2-step verification not finished):
+ * `/api/admin/me` says, and if that's refused too it's back to sign-in.
  */
 export function createAdminFetch({ onUnauthorised, requestStepUp }: Deps): AdminFetch {
   async function call<T>(path: string, init?: ApiInit): Promise<T> {
     try {
       return await apiFetch<T>(path, init);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401 && !isAuthRoute(path)) onUnauthorised();
+      if (e instanceof ApiError && !isAuthRoute(path)) {
+        if (e.status === 401 || (path === ME && e.status === 403 && !needsStepUp(e))) onUnauthorised();
+        else if (e.status === 403 && !needsStepUp(e)) void recheck();
+      }
       throw e;
+    }
+  }
+
+  async function recheck() {
+    try {
+      await apiFetch(ME);
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) onUnauthorised();
     }
   }
 

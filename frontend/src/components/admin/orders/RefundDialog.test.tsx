@@ -84,6 +84,55 @@ describe("RefundDialog", () => {
     expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("/refunds"))).toHaveLength(1);
   });
 
+  it.each([
+    [502, "the shop is temporarily unavailable"],
+    [504, undefined],
+    [500, "something went wrong — please try again"],
+    [503, "the service is restarting"], // not the API saying the refund is pending
+  ])("locksAfterA %s: the refund may have gone through", async (status, detail) => {
+    const user = userEvent.setup();
+    const fetchMock = routeFetch({
+      "POST /api/admin/orders/DZ-1042/refunds": () =>
+        detail === undefined ? new Response("<html>gateway timeout</html>", { status, headers: { "Content-Type": "text/html" } }) : problem(status, detail),
+    });
+    const onRefunded = vi.fn();
+    renderAdmin(<RefundDialog number="DZ-1042" refundablePaise={50000} canRestock onClose={vi.fn()} onRefunded={onRefunded} />);
+    await user.type(screen.getByLabelText("reason"), "late");
+    const submit = screen.getByRole("button", { name: "refund ₹500" });
+    await user.click(submit);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/may or may not have gone through/);
+    expect(onRefunded).toHaveBeenCalledTimes(1);
+    expect(submit).toBeDisabled();
+    await user.click(submit);
+    expect(sent(fetchMock, "POST", "/api/admin/orders/DZ-1042/refunds")).toHaveLength(1);
+  });
+
+  it("aRefusalCanBeCorrectedAndSentAgain", async () => {
+    const user = userEvent.setup();
+    routeFetch({ "POST /api/admin/orders/DZ-1042/refunds": () => problem(409, "cancel the exchange first") });
+    renderAdmin(<RefundDialog number="DZ-1042" refundablePaise={50000} canRestock onClose={vi.fn()} onRefunded={vi.fn()} />);
+    await user.type(screen.getByLabelText("reason"), "late");
+    const submit = screen.getByRole("button", { name: "refund ₹500" });
+    await user.click(submit);
+    expect(await screen.findByRole("alert")).toHaveTextContent("cancel the exchange first");
+    expect(submit).toBeEnabled();
+  });
+
+  it("saysTheCustomerSeesTheReason", () => {
+    renderAdmin(<RefundDialog number="DZ-1042" refundablePaise={50000} canRestock onClose={vi.fn()} onRefunded={vi.fn()} />);
+    expect(screen.getByLabelText("reason")).toHaveAccessibleDescription(/the customer sees this in their email/);
+  });
+
+  it("pendingAutomaticRefundsCanBeSettled", () => {
+    const auto: RefundView = { id: "r-7", amountPaise: 50000, status: "PENDING", kind: "AUTO", reason: "duplicate payment", razorpayRefundId: null, createdAt: "2026-12-01T10:00:00Z" };
+    const { unmount } = renderAdmin(<RefundList refunds={[auto]} onSettled={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "settle" })).toBeInTheDocument();
+    unmount();
+    renderAdmin(<RefundList refunds={[{ ...auto, status: "SUCCEEDED" }, { ...auto, id: "r-8", status: "FAILED" }]} onSettled={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "settle" })).not.toBeInTheDocument();
+  });
+
   it("pendingShowsSettle", async () => {
     const user = userEvent.setup();
     const fetchMock = routeFetch({
