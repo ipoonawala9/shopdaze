@@ -5,7 +5,6 @@ import { FeaturedCollection } from "@/components/home/FeaturedCollection";
 import { HomeHero } from "@/components/home/HomeHero";
 import { InstagramTiles } from "@/components/home/InstagramTiles";
 import { JoinTheClub } from "@/components/home/JoinTheClub";
-
 import { Section } from "@/components/ui/Section";
 import { BlockSkeleton, GridSkeleton } from "@/components/ui/Skeletons";
 

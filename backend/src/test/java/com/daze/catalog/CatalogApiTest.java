@@ -128,6 +128,28 @@ class CatalogApiTest extends CatalogTestSupport {
     }
 
     @Test
+    void cardsCarryUpToSixPhotosAndNoVideos() throws Exception {
+        var id = jdbc.sql("select id from products where slug = 'avocado-set'").query(java.util.UUID.class).single();
+        jdbc.sql("insert into product_images (product_id, url, alt, sort_order, kind) values (:p, '/t4/clip.mp4', 'x', -1, 'VIDEO')").param("p", id).update();
+        for (int i = 0; i < 8; i++) {
+            jdbc.sql("insert into product_images (product_id, url, alt, sort_order) values (:p, :u, 'x', :o)")
+                    .param("p", id).param("u", "/t4/" + i + ".webp").param("o", 100 + i).update();
+        }
+        try {
+            catalog.evictAll();
+            var first = jdbc.sql("select url from product_images where product_id = :p and kind = 'IMAGE' order by sort_order, id limit 1")
+                    .param("p", id).query(String.class).single();
+            api("/api/products?q=avocado").andExpect(jsonPath("$.items[0].slug").value("avocado-set"))
+                    .andExpect(jsonPath("$.items[0].photos.length()").value(6))
+                    .andExpect(jsonPath("$.items[0].photos[0]").value(first))
+                    .andExpect(jsonPath("$.items[0].image").value(first));
+        } finally {
+            jdbc.sql("delete from product_images where url like '/t4/%'").update();
+            catalog.evictAll();
+        }
+    }
+
+    @Test
     void malformedFiltersAreRejectedOrClamped() throws Exception {
         api("/api/products?minPrice=abc").andExpect(status().isBadRequest());
         api("/api/products?sort=bogus").andExpect(status().isBadRequest());

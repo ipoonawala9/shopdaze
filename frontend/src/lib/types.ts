@@ -10,13 +10,15 @@ export type ProductCardData = {
   image: string | null;
   hoverImage: string | null;
   soldOut: boolean;
+  /** Up to six still photos, in order. */
+  photos: string[];
 };
 
 export type Facets = { sizes: string[]; colours: string[]; minPrice: number; maxPrice: number };
 
 export type ProductPage = { items: ProductCardData[]; total: number; page: number; pageSize: number; facets: Facets };
 
-export type ProductDetail = ProductCardData & {
+export type ProductDetail = Omit<ProductCardData, "photos"> & {
   nickname: string | null;
   description: string;
   fabricCare: string;

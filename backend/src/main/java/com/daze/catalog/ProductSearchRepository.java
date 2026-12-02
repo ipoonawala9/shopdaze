@@ -31,8 +31,9 @@ public class ProductSearchRepository {
     private static final String FROM = " from products p join categories c on c.id = p.category_id" + PriceRules.JOIN;
     private static final String HAYSTACK = "lower(p.name || ' ' || coalesce(p.nickname, ''))";
     private static final String CARD_COLUMNS = "p.slug, p.name, p.colour_label, p.mrp_paise, " + PriceRules.PRICE + " as price_paise, " + """
-            (select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order limit 1) as image,
-            (select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order offset 1 limit 1) as hover_image,
+            (select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order, i.id limit 1) as image,
+            (select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order, i.id offset 1 limit 1) as hover_image,
+            array(select i.url from product_images i where i.product_id = p.id and i.kind = 'IMAGE' order by i.sort_order, i.id limit 6) as photos,
             not exists (select 1 from product_variants v where v.product_id = p.id and """ + Availability.of("v") + """
              > 0) as sold_out""";
 
@@ -63,7 +64,7 @@ public class ProductSearchRepository {
                 .params(params)
                 .query((rs, i) -> card(rs.getString("slug"), rs.getString("name"), rs.getString("colour_label"),
                         rs.getLong("mrp_paise"), rs.getLong("price_paise"), rs.getString("image"),
-                        rs.getString("hover_image"), rs.getBoolean("sold_out")))
+                        rs.getString("hover_image"), rs.getBoolean("sold_out"), List.of((String[]) rs.getArray("photos").getArray())))
                 .list();
 
         return new ProductPage(items, total, query.page(), query.pageSize(), facets(base, params));
@@ -110,8 +111,8 @@ public class ProductSearchRepository {
     }
 
     private static ProductCard card(String slug, String name, String colour, long mrp, long sale, String image,
-            String hover, boolean soldOut) {
-        return new ProductCard(slug, name, colour, mrp, sale, ProductCard.discountPercent(mrp, sale), image, hover, soldOut);
+            String hover, boolean soldOut, List<String> photos) {
+        return new ProductCard(slug, name, colour, mrp, sale, ProductCard.discountPercent(mrp, sale), image, hover, soldOut, photos);
     }
 
     private static String baseWhere(ProductQuery query, Map<String, Object> params) {
