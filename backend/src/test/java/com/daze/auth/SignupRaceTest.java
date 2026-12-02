@@ -15,8 +15,8 @@ class SignupRaceTest extends ApiTestSupport {
     @Test
     void insertLosingTheRaceIsAConflict() {
         String email = uniqueEmail();
-        auth.insertUser(email, "$argon2id$placeholder", "First");
-        assertThatThrownBy(() -> auth.insertUser(email, "$argon2id$placeholder", "Second"))
+        auth.insertUser(email, "$argon2id$placeholder", "First", null);
+        assertThatThrownBy(() -> auth.insertUser(email, "$argon2id$placeholder", "Second", null))
                 .isInstanceOf(ConflictException.class)
                 .hasMessage("an account with this email already exists");
     }

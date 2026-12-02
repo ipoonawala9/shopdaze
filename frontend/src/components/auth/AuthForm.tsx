@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type FormEvent, useState } from "react";
+import { PhoneField } from "@/components/ui/PhoneField";
 import { Field, FormError } from "@/components/ui/Field";
 import { ApiError, apiFetch } from "@/lib/api";
 import { safeNext } from "@/lib/auth";
+import { isPhone } from "@/lib/phone";
 import { syncAfterLogin } from "@/lib/cart-sync";
 import { useAuth } from "./AuthProvider";
 
@@ -13,7 +15,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
   const params = useSearchParams();
   const { refresh } = useAuth();
-  const [form, setForm] = useState({ fullName: "", email: "", password: "" });
+  const [form, setForm] = useState({ fullName: "", email: "", phone: "", password: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -24,9 +26,13 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
     setErrors({});
     setFormError(null);
+    if (signup && !isPhone(form.phone)) {
+      setErrors({ phone: "enter a valid mobile number with its country code" });
+      return;
+    }
+    setBusy(true);
     try {
       await apiFetch(signup ? "/api/auth/signup" : "/api/auth/login", {
         json: signup ? form : { email: form.email, password: form.password },
@@ -40,6 +46,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
         if (!err.errors) {
           // Policy messages (e.g. password length or breach) belong under the password field.
           if (err.status === 400 && /password/i.test(err.detail)) setErrors({ password: err.detail });
+          else if (err.status === 400 && /mobile number/i.test(err.detail)) setErrors({ phone: err.detail });
           else setFormError(err.detail);
         }
       } else {
@@ -55,6 +62,8 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       <FormError message={formError} />
       {signup && <Field id="fullName" label="full name" autoComplete="name" required maxLength={80} value={form.fullName} onChange={set("fullName")} error={errors.fullName} />}
       <Field id="email" label="email" type="email" autoComplete="email" required maxLength={254} value={form.email} onChange={set("email")} error={errors.email} />
+      {signup && <PhoneField id="phone" label="mobile number" value={form.phone} required error={errors.phone}
+        onChange={(phone) => setForm((f) => ({ ...f, phone }))} />}
       <Field id="password" label="password" type="password" autoComplete={signup ? "new-password" : "current-password"} required maxLength={128}
         value={form.password} onChange={set("password")} error={errors.password} hint={signup ? "at least 10 characters" : undefined} />
       {!signup && (

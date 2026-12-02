@@ -54,7 +54,7 @@ export function AddressForm({ initial, onSaved, onCancel }: { initial?: Address;
       <FormError message={formError} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="addr-name" label="full name" autoComplete="name" maxLength={80} value={d.name} onChange={set("name")} error={errors.name} />
-        <Field id="addr-phone" label="mobile number" type="tel" inputMode="tel" autoComplete="tel-national" maxLength={16} value={d.phone} onChange={set("phone")} error={errors.phone} />
+        <Field id="addr-phone" label="mobile number" lead="+91" type="tel" inputMode="tel" autoComplete="tel-national" maxLength={16} value={d.phone} onChange={set("phone")} error={errors.phone} />
       </div>
       <Field id="addr-line1" label="address line 1" autoComplete="address-line1" maxLength={120} value={d.line1} onChange={set("line1")} error={errors.line1} />
       <Field id="addr-line2" label="address line 2 (optional)" autoComplete="address-line2" maxLength={120} value={d.line2} onChange={set("line2")} error={errors.line2} />

@@ -3,6 +3,7 @@
 import { type FormEvent, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { VerifyBanner } from "@/components/auth/VerifyBanner";
+import { PhoneField } from "@/components/ui/PhoneField";
 import { Field, FormError } from "@/components/ui/Field";
 import { ApiError, apiFetch } from "@/lib/api";
 import type { Me } from "@/lib/auth";
@@ -35,7 +36,7 @@ export function ProfileForm() {
         <FormError message={error} />
         <Field id="fullName" label="full name" autoComplete="name" maxLength={80} value={fullName} onChange={(e) => setFullName(e.target.value)} />
         <Field id="email" label="email" value={me.email} disabled hint="email can't be changed yet — contact us if you need to." />
-        <Field id="phone" label="mobile number (optional)" type="tel" autoComplete="tel-national" maxLength={16} value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <PhoneField id="phone" label="mobile number (optional)" value={phone} onChange={setPhone} />
         <div className="flex items-center gap-4">
           <button type="submit" className="rounded-full bg-ink px-6 py-3 text-sm lowercase text-cream hover:bg-pink-deep">save changes</button>
           {saved && <span role="status" className="text-sm text-pink-deep">saved</span>}

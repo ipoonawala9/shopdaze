@@ -3,6 +3,7 @@ package com.daze.user;
 import com.daze.common.BadRequestException;
 import com.daze.common.IndianPhone;
 import com.daze.common.NotFoundException;
+import com.daze.common.PhoneNumbers;
 import com.daze.common.TextSanitizer;
 import com.daze.common.TooManyRequestsException;
 import com.daze.common.UnauthorizedException;
@@ -53,7 +54,7 @@ public class AccountService {
     public User updateProfile(UUID userId, String fullName, String phone) {
         User user = users.findById(userId).orElseThrow(UnauthorizedException::new);
         user.setFullName(TextSanitizer.cleanRequired(fullName, "name", 80));
-        user.setPhone(IndianPhone.normalise(phone));
+        user.setPhone(PhoneNumbers.normalise(phone));
         return user;
     }
 

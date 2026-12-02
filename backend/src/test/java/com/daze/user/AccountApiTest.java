@@ -33,8 +33,8 @@ class AccountApiTest extends ApiTestSupport {
         signup(c);
         c.put("/api/account/profile", profile("Disha J", "9284830809")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.fullName").value("Disha J"))
-                .andExpect(jsonPath("$.phone").value("9284830809"));
-        c.get("/api/account/me").andExpect(jsonPath("$.phone").value("9284830809"));
+                .andExpect(jsonPath("$.phone").value("+919284830809"));
+        c.get("/api/account/me").andExpect(jsonPath("$.phone").value("+919284830809"));
         c.put("/api/account/profile", profile("Disha J", null)).andExpect(status().isOk()).andExpect(jsonPath("$.phone").doesNotExist());
     }
 
@@ -45,8 +45,28 @@ class AccountApiTest extends ApiTestSupport {
         c.put("/api/account/profile", profile("Disha", "12345")).andExpect(status().isBadRequest());
         c.put("/api/account/profile", profile("Disha", "5876543210")).andExpect(status().isBadRequest());
         c.put("/api/account/profile", profile("Disha", "+91 98765 43210")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.phone").value("9876543210"));
-        c.put("/api/account/profile", profile("Disha", "098765-43210")).andExpect(jsonPath("$.phone").value("9876543210"));
+                .andExpect(jsonPath("$.phone").value("+919876543210"));
+        c.put("/api/account/profile", profile("Disha", "098765-43210")).andExpect(jsonPath("$.phone").value("+919876543210"));
+    }
+
+    @Test
+    void keepsAnotherCountrysNumber() throws Exception {
+        TestClient c = client();
+        signup(c);
+        c.put("/api/account/profile", profile("Disha", "+971 50 123 4567")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.phone").value("+971501234567"));
+    }
+
+    @Test
+    void existingNumbersBecomeE164() throws Exception {
+        String old = signup(client());
+        String foreign = signup(client());
+        jdbc.sql("update users set phone = '9284830809' where email = :e").param("e", old).update();
+        jdbc.sql("update users set phone = '+971501234567' where email = :e").param("e", foreign).update();
+        jdbc.sql(new org.springframework.core.io.ClassPathResource("db/migration/V28__phone_e164.sql")
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).update();
+        assertThat(jdbc.sql("select phone from users where email = :e").param("e", old).query(String.class).single()).isEqualTo("+919284830809");
+        assertThat(jdbc.sql("select phone from users where email = :e").param("e", foreign).query(String.class).single()).isEqualTo("+971501234567");
     }
 
     @Test

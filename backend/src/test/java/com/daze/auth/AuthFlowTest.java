@@ -176,4 +176,28 @@ class AuthFlowTest extends ApiTestSupport {
         c.post("/api/auth/login", Map.of("email", uniqueEmail(), "password", "whatever-123"))
                 .andExpect(status().isTooManyRequests());
     }
+
+    @Test
+    void signupStoresPhone() throws Exception {
+        TestClient c = client();
+        Map<String, String> body = new java.util.HashMap<>(signupBody(uniqueEmail()));
+        body.put("phone", "+971 50 123 4567");
+        c.post("/api/auth/signup", body).andExpect(status().isCreated()).andExpect(jsonPath("$.phone").value("+971501234567"));
+    }
+
+    @Test
+    void signupWithoutPhoneStillWorks() throws Exception {
+        client().post("/api/auth/signup", signupBody(uniqueEmail())).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.phone").doesNotExist());
+    }
+
+    @Test
+    void badPhoneIs400AndMakesNoAccount() throws Exception {
+        String email = uniqueEmail();
+        Map<String, String> body = new java.util.HashMap<>(signupBody(email));
+        body.put("phone", "12345");
+        client().post("/api/auth/signup", body).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("enter a valid mobile number with its country code"));
+        assertThat(jdbc.sql("select count(*) from users where email = :e").param("e", email).query(Long.class).single()).isZero();
+    }
 }

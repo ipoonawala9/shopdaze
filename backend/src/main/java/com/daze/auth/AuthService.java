@@ -2,6 +2,7 @@ package com.daze.auth;
 
 import com.daze.common.BadRequestException;
 import com.daze.common.ConflictException;
+import com.daze.common.PhoneNumbers;
 import com.daze.common.TextSanitizer;
 import com.daze.common.UnauthorizedException;
 import com.daze.user.Role;
@@ -51,21 +52,24 @@ public class AuthService {
         this.clock = clock;
     }
 
-    public User signup(String email, String password, String rawName) {
+    public User signup(String email, String password, String rawName, String rawPhone) {
         String name = cleanName(rawName);
+        String phone = PhoneNumbers.normalise(rawPhone);
         if (users.existsByEmail(email)) { // cheap early answer; insertUser still guards the race
             throw new ConflictException(DUPLICATE);
         }
         passwordPolicy.validate(password);
-        return insertUser(email, encoder.encode(password), name);
+        return insertUser(email, encoder.encode(password), name, phone);
     }
 
     /** The short transactional part of signup. A concurrent duplicate surfaces as 409, never a logged 500. */
-    User insertUser(String email, String passwordHash, String name) {
+    User insertUser(String email, String passwordHash, String name, String phone) {
         try {
             return tx.execute(status -> {
                 // flushed now: signup listeners write rows that reference this user via JDBC
-                User user = users.saveAndFlush(new User(email, passwordHash, name, clock.instant()));
+                User user = new User(email, passwordHash, name, clock.instant());
+                user.setPhone(phone);
+                user = users.saveAndFlush(user);
                 events.publishEvent(new UserSignedUpEvent(user.getId()));
                 return user;
             });

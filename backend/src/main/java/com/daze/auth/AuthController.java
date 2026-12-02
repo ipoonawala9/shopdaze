@@ -41,7 +41,7 @@ class AuthController {
     @PostMapping("/signup")
     ResponseEntity<MeResponse> signup(@Valid @RequestBody SignupRequest req, HttpServletRequest request,
             HttpServletResponse response) {
-        User user = auth.signup(req.email(), req.password(), req.fullName());
+        User user = auth.signup(req.email(), req.password(), req.fullName(), req.phone());
         sessionLogin.login(principal(user), request, response);
         return ResponseEntity.status(HttpStatus.CREATED).body(MeResponse.of(user));
     }
