@@ -17,7 +17,7 @@ function scrollTo(y: number) {
 describe("Header", () => {
   beforeEach(() => {
     pathname = "/";
-    useMenu.setState({ categoriesOpen: false });
+    useMenu.setState({ categoriesOpen: false, plainTop: false });
     Object.defineProperty(window, "scrollY", { value: 0, configurable: true });
   });
 
@@ -56,6 +56,12 @@ describe("Header", () => {
     expect(overlay()).toBe("false");
     scrollTo(0);
     expect(overlay()).toBe("true");
+  });
+
+  it("solidWhenHomeHasNoHero", () => {
+    show();
+    act(() => useMenu.getState().setPlainTop(true));
+    expect(overlay()).toBe("false");
   });
 
   it("solidWhileCategoriesOpen", () => {

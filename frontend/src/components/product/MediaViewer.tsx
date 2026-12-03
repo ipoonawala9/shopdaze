@@ -37,16 +37,18 @@ export function MediaViewer({ media, name, index, onIndex, onClose }: Props) {
   const next = () => onIndex((index + 1) % count);
   const previous = () => onIndex((index - 1 + count) % count);
 
+  const zoomed = () => (window.visualViewport?.scale ?? 1) > 1.01; // a one-finger drag then pans the photo
+
   const onTouchStart = (e: TouchEvent) => {
     const t = e.touches[0];
     // a drag on a video is its own scrubber; two fingers are a pinch
-    touch.current = t && e.touches.length === 1 && !(e.target instanceof HTMLVideoElement) ? { x: t.clientX, y: t.clientY } : null;
+    touch.current = t && e.touches.length === 1 && !zoomed() && !(e.target instanceof HTMLVideoElement) ? { x: t.clientX, y: t.clientY } : null;
   };
   const onTouchEnd = (e: TouchEvent) => {
     const start = touch.current;
     const t = e.changedTouches[0];
     touch.current = null;
-    if (!many || !start || !t) return;
+    if (!many || !start || !t || zoomed()) return;
     const dx = t.clientX - start.x;
     if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < Math.abs(t.clientY - start.y)) return;
     if (dx < 0) next();

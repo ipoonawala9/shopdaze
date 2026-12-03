@@ -12,7 +12,7 @@ export default function Home() {
   return (
     <>
       <h1 className="sr-only">dazé — playful prints, packed with your name</h1>
-      <Suspense fallback={<div className="-mt-[var(--header-h)] h-[calc(100svh-2rem)] min-h-[540px] w-full bg-blush" />}>
+      <Suspense fallback={<div className="-mt-[var(--header-h)] h-[calc(100svh-2rem)] min-h-[540px] w-full bg-blush bg-gradient-to-b from-ink/60 via-transparent to-transparent" />}>
         <HomeHero />
       </Suspense>
       <div className="space-y-24 pt-20 sm:space-y-32">

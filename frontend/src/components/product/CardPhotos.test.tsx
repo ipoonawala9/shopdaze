@@ -22,6 +22,15 @@ describe("CardPhotos", () => {
     expect(container.querySelectorAll("img")).toHaveLength(1);
   });
 
+  it("theStripIsNotAKeyboardStop", () => {
+    show();
+    // Chromium makes a scroll container focusable unless told otherwise, here inside an aria-hidden link
+    expect(strip()).toHaveAttribute("tabindex", "-1");
+    // vertical wheels over a photo still belong to the page's smooth scroll
+    expect(strip()).toHaveAttribute("data-lenis-prevent-horizontal");
+    expect(strip()).not.toHaveAttribute("data-lenis-prevent");
+  });
+
   it("noPhotoShowsBlank", () => {
     const { container } = show([]);
     expect(container.querySelector("img")).toBeNull();

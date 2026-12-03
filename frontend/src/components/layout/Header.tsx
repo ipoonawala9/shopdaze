@@ -35,7 +35,8 @@ function HeaderBar({ onSearch, onBag, bagCount = 0, categories, drawerCategories
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const categoriesOpen = useMenu((s) => s.categoriesOpen);
-  const overlay = home && !scrolled && !categoriesOpen && !menuOpen;
+  const plainTop = useMenu((s) => s.plainTop);
+  const overlay = home && !plainTop && !scrolled && !categoriesOpen && !menuOpen;
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);

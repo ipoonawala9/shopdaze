@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useMenu } from "@/lib/menu-store";
 import type { Category } from "@/lib/types";
 
@@ -22,6 +22,8 @@ describe("CategoriesMenu", () => {
     pathname = "/";
     useMenu.setState({ categoriesOpen: false });
   });
+
+  afterEach(() => vi.useRealTimers());
 
   it("listsCategoriesWithProductsOnly", async () => {
     render(<CategoriesMenu categories={categories} variant="bar" />);
@@ -53,11 +55,10 @@ describe("CategoriesMenu", () => {
     act(() => vi.advanceTimersByTime(1_000));
     expect(panel()).not.toBeNull();
     fireEvent.pointerLeave(panel()!, { pointerType: "mouse" });
-    act(() => vi.advanceTimersByTime(149));
+    act(() => vi.advanceTimersByTime(299));
     expect(panel()).not.toBeNull();
     act(() => vi.advanceTimersByTime(1));
     expect(panel()).toBeNull();
-    vi.useRealTimers();
   });
 
   it("clickOpensEscapeClosesAndRefocuses", async () => {
@@ -71,6 +72,30 @@ describe("CategoriesMenu", () => {
     await user.keyboard("{Escape}");
     expect(panel()).toBeNull();
     expect(document.activeElement).toBe(toggle());
+  });
+
+  it("tapOutsideCloses", async () => {
+    render(<div><CategoriesMenu categories={categories} variant="bar" /><p>page</p></div>);
+    await userEvent.click(toggle());
+    fireEvent.pointerDown(within(panel()!).getByRole("link", { name: "shop all" }), { pointerType: "touch" });
+    expect(panel()).not.toBeNull();
+    fireEvent.pointerDown(screen.getByText("page"), { pointerType: "touch" }); // nothing there takes focus
+    expect(panel()).toBeNull();
+  });
+
+  it("escapeClosesAHoverOpenedPanel", () => {
+    render(<CategoriesMenu categories={categories} variant="bar" />);
+    fireEvent.pointerEnter(toggle(), { pointerType: "mouse" });
+    expect(panel()).not.toBeNull();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(document.body); // focus wasn't in the menu, so it isn't moved there
+  });
+
+  it("theHoverAreaReachesThePanel", () => {
+    render(<CategoriesMenu categories={categories} variant="bar" />);
+    expect(toggle().className).toContain("h-full");
+    expect(toggle().parentElement!.className).toContain("h-[var(--header-h)]");
   });
 
   it("clickAfterHoverDoesNotCloseIt", async () => {

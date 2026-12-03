@@ -19,6 +19,9 @@ public final class PhoneNumbers {
             return null;
         }
         String s = raw.replaceAll("[\\s\\-().]", "");
+        if (s.isEmpty()) {
+            throw invalid(); // only punctuation
+        }
         if (s.startsWith("00")) {
             s = "+" + s.substring(2);
         }

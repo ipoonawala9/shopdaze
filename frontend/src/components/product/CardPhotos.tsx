@@ -56,7 +56,8 @@ export function CardPhotos({ href, name, photos, alt, soldOut = false, priority 
         <div
           ref={strip}
           data-testid="card-photos"
-          data-lenis-prevent
+          data-lenis-prevent-horizontal
+          tabIndex={-1} // a scroll container is a keyboard stop unless told otherwise
           className="flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           onTouchStart={() => setEngaged(true)}
           onScroll={(e) => {

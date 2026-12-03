@@ -59,6 +59,30 @@ describe("buildPincodes", () => {
     expect(at("700124")).toEqual(["North 24 Parganas", "West Bengal"]);
   });
 
+  it("cleansDirectoryNoise", () => {
+    const { files } = buildPincodes(csv([
+      row("799011", "AGARTALA\uFFFD", "TRIPURA"), row("177001", "HAMIRPURHP", "HIMACHAL PRADESH"), row("174001", "BILASPUR HP", "HIMACHAL PRADESH"),
+      row("495001", "BILASPURCGH", "CHHATTISGARH"), row("422001", "MALEGAON", "MAHARASHTRA"), row("507101", "KOTHAGUDEM COLLS", "TELANGANA"),
+      row("211001", "PRAYAGRAJ ALLAHABAD", "UTTAR PRADESH"), row("208001", "KANPUR NAGAR", "UTTAR PRADESH"), row("380002", "AHMEDABAD CITY", "GUJARAT"),
+    ]));
+    expect(Object.values(files).flatMap((f) => Object.values(f).map(([city]) => city)).sort()).toEqual(
+      ["Agartala", "Ahmedabad", "Bilaspur", "Bilaspur", "Hamirpur", "Kanpur", "Kothagudem", "Nashik", "Prayagraj"]);
+  });
+
+  it("leavesOutAStateThatDoesNotBelongThere", () => {
+    const many = (prefix: string, n: number, district: string, state: string) =>
+      Array.from({ length: n }, (_, i) => row(`${prefix}${String(i).padStart(6 - prefix.length, "0")}`, district, state));
+    const { files, dropped } = buildPincodes(csv([
+      ...many("700", 20, "KOLKATA", "WEST BENGAL"), row("700107", "KOLKATA", "ANDAMAN & NICOBAR ISLANDS"),
+      ...many("701", 120, "X", "WEST BENGAL"), row("707004", "KOHIMA", "NAGALAND"),
+      ...many("673", 20, "KOZHIKODE", "KERALA"), row("673310", "MAHE", "KERALA"), // an enclave that really is there
+    ]));
+    expect(files["70"]["700107"]).toBeUndefined();
+    expect(files["70"]["707004"]).toBeUndefined();
+    expect(dropped).toEqual(["700107", "707004"]);
+    expect(files["67"]["673310"]).toEqual(["Mahe", "Puducherry"]);
+  });
+
   it("unknownStateStops", () => {
     expect(() => buildPincodes(csv([row("411037", "PUNE", "ATLANTIS")]))).toThrow(/ATLANTIS/);
   });

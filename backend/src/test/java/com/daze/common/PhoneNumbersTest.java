@@ -23,7 +23,7 @@ class PhoneNumbersTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"12345", "+0123456789", "+91 12345 67890", "5876543210", "+1234", "+12345678901234567", "+1415abc0132", "hello"})
+    @ValueSource(strings = {"12345", "+0123456789", "+91 12345 67890", "5876543210", "+1234", "+12345678901234567", "+1415abc0132", "hello", "-", "()", " . "})
     void rejectsNonsense(String raw) {
         assertThatThrownBy(() -> PhoneNumbers.normalise(raw)).isInstanceOf(BadRequestException.class)
                 .hasMessage("enter a valid mobile number with its country code");

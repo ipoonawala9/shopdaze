@@ -26,6 +26,12 @@ describe("CollectionCard", () => {
     expect(screen.getByText("our first drop")).toBeInTheDocument();
   });
 
+  it("aLaunchedCollectionDropsItsTeaser", () => {
+    render(<CollectionCard collection={{ ...base, teaser: "coming soon" }} />);
+    expect(screen.queryByText("coming soon")).toBeNull();
+    expect(screen.getByText("our first drop")).toBeInTheDocument();
+  });
+
   it("noBannerShowsName", () => {
     const { container } = render(<CollectionCard collection={{ ...base, bannerUrl: null }} />);
     expect(container.querySelector("img")).toBeNull();

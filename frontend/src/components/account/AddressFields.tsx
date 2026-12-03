@@ -50,8 +50,14 @@ export function AddressFields({ draft: d, errors, onChange, nameLabel = "full na
     onChange((x) => ({ ...x, pincode: value }));
     if (!/^[1-9]\d{5}$/.test(pin)) return;
     const found = await lookupPincode(pin).catch(() => null);
-    if (!found || latestPin.current !== pin) return;
+    if (latestPin.current !== pin) return;
     const before = lastFilled.current;
+    if (!found) {
+      // what we filled in belonged to another pincode; what was typed stays
+      lastFilled.current = null;
+      if (before) onChange((x) => ({ ...x, city: x.city === before.city ? "" : x.city, state: x.state === before.state ? "" : x.state }));
+      return;
+    }
     const now = { pin, ...found };
     lastFilled.current = now;
     setFilled(now);

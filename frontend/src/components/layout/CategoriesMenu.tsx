@@ -3,11 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { type FocusEvent, type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
+import { type FocusEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { useMenu } from "@/lib/menu-store";
 import type { Category } from "@/lib/types";
 
-const CLOSE_DELAY_MS = 150;
+const CLOSE_DELAY_MS = 300;
 
 type Props = { categories: Category[]; variant: "bar" | "drawer" };
 
@@ -30,6 +30,7 @@ function BarMenu({ categories }: { categories: Category[] }) {
   const open = useMenu((s) => s.categoriesOpen);
   const setOpen = useMenu((s) => s.setCategoriesOpen);
   const pathname = usePathname();
+  const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const closing = useRef<number | undefined>(undefined);
   const openedByHover = useRef(false);
@@ -45,6 +46,25 @@ function BarMenu({ categories }: { categories: Category[] }) {
       setOpen(false);
     };
   }, [pathname, setOpen]);
+
+  // Taps and clicks elsewhere don't always move focus, and a hover-opened panel has none, so both are watched for here.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: Event) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (root.current?.contains(document.activeElement)) button.current?.focus();
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, setOpen]);
 
   const onEnter = (e: PointerEvent) => {
     if (e.pointerType !== "mouse") return;
@@ -65,11 +85,6 @@ function BarMenu({ categories }: { categories: Category[] }) {
     if (open && openedByHover.current) openedByHover.current = false;
     else setOpen(!open);
   };
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || !open) return;
-    setOpen(false);
-    button.current?.focus();
-  };
   const onBlur = (e: FocusEvent<HTMLElement>) => {
     const to = e.relatedTarget as Node | null;
     if (to && !e.currentTarget.contains(to)) setOpen(false);
@@ -77,13 +92,14 @@ function BarMenu({ categories }: { categories: Category[] }) {
   const close = () => setOpen(false);
 
   return (
-    <div onKeyDown={onKeyDown} onBlur={onBlur}>
-      <button ref={button} type="button" aria-expanded={open} aria-controls={panelId} onClick={onClick} onPointerEnter={onEnter} onPointerLeave={onLeave}
-        className="flex items-center gap-1.5 py-1 lowercase transition-colors hover:text-pink-deep group-data-[overlay=true]/header:hover:text-pink">
+    // As tall as the header, so there's no gap to cross on the way down to the panel.
+    <div ref={root} onBlur={onBlur} onPointerEnter={onEnter} onPointerLeave={onLeave} className="h-[var(--header-h)]">
+      <button ref={button} type="button" aria-expanded={open} aria-controls={panelId} onClick={onClick}
+        className="flex h-full items-center gap-1.5 lowercase transition-colors hover:text-pink-deep group-data-[overlay=true]/header:hover:text-pink">
         categories <Chevron open={open} />
       </button>
       {open && (
-        <div id={panelId} role="region" aria-label="categories" onPointerEnter={onEnter} onPointerLeave={onLeave}
+        <div id={panelId} role="region" aria-label="categories"
           className="absolute inset-x-0 top-full border-t border-line bg-cream text-ink shadow-[0_24px_40px_-24px_rgb(31_26_28/0.25)]">
           <div className="mx-auto grid max-w-7xl grid-cols-[14rem_1fr] gap-10 px-6 py-8">
             <ul className="space-y-1 text-base">

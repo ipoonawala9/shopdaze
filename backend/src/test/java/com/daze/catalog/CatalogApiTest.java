@@ -122,7 +122,8 @@ class CatalogApiTest extends CatalogTestSupport {
     void christmasIsListedAsComingSoon() throws Exception {
         api("/api/collections")
                 .andExpect(jsonPath("$[?(@.slug == 'christmas')].state").value("COMING_SOON"))
-                .andExpect(jsonPath("$[?(@.slug == 'christmas')].teaser").value("coming soon"))
+                .andExpect(jsonPath("$[?(@.slug == 'christmas')].teaser").value((Object) null)) // the chip already says it
+                .andExpect(jsonPath("$[?(@.slug == 'whats-on-the-menu')].description").value("playful prints, sunny stripes and easy silhouettes."))
                 .andExpect(jsonPath("$[?(@.slug == 'whats-on-the-menu')].bannerUrl").value("/lifestyle/group-1.webp"));
         api("/api/products?collection=christmas").andExpect(jsonPath("$.total").value(0));
     }

@@ -14,8 +14,14 @@ async function openCategories(page: Page) {
 test("menu opens categories and reaches dresses", async ({ page }) => {
   await openCategories(page);
   const panel = page.getByRole("region", { name: "categories" });
-  await panel.getByRole("link", { name: "shop all" }).hover(); // moving in keeps it open
-  await page.waitForTimeout(400); // longer than the close delay
+  // A slow hand on the way down from the word to the panel: it must not shut in between.
+  const word = (await page.getByRole("button", { name: "categories" }).getByText("categories").or(page.getByRole("button", { name: "categories" })).first().boundingBox())!;
+  const first = (await panel.getByRole("link", { name: "shop all" }).boundingBox())!;
+  const x = word.x + 10;
+  for (let y = word.y + word.height / 2; y < first.y + 4; y += 6) {
+    await page.mouse.move(x, y);
+    await page.waitForTimeout(70);
+  }
   await expect(panel).toBeVisible();
   await page.mouse.move(640, 780);
   await expect(panel).toBeHidden();
@@ -66,6 +72,14 @@ test("browse photos on a card, then full screen", async ({ page }) => {
   await card.getByRole("button", { name: "next photo of Avocado Set" }).click();
   await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(100);
   await expect(page).toHaveURL(/\/shop\/sets$/);
+  await card.getByRole("button", { name: "next photo of Avocado Set" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(card.getByRole("link", { name: /avocado set/i })).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Shift+Tab"); // before "previous" comes whatever precedes the card, never its photo strip
+  expect(await page.evaluate(() => document.activeElement?.closest("[data-testid=card-photos]") === null)).toBe(true);
+  expect(await page.evaluate(() => document.activeElement?.closest("a[aria-hidden]") === null)).toBe(true);
   await strip.click(); // the photo itself opens the product
   await expect(page).toHaveURL(/\/products\/avocado-set$/);
 

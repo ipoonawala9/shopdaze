@@ -51,6 +51,16 @@ describe("MediaViewer", () => {
     expect(counter()).toBe("2 / 3");
   });
 
+  it("panningAZoomedPhotoDoesNotMoveOn", () => {
+    vi.stubGlobal("visualViewport", { scale: 2 });
+    render(<Harness />);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.touchStart(dialog, { touches: [{ clientX: 300, clientY: 400 }] });
+    fireEvent.touchEnd(dialog, { changedTouches: [{ clientX: 200, clientY: 410 }] });
+    expect(counter()).toBe("1 / 3");
+    vi.unstubAllGlobals();
+  });
+
   it("escapeCloses", () => {
     const onClosed = vi.fn();
     render(<Harness onClosed={onClosed} />);

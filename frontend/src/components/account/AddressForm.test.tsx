@@ -59,6 +59,14 @@ describe("AddressForm", () => {
     expect(screen.queryByText(/we filled in/)).toBeNull();
   });
 
+  it("unknownPincodeClearsWhatWeFilled", async () => {
+    lookupPincode.mockResolvedValueOnce({ city: "Pune", state: "Maharashtra" }).mockResolvedValueOnce(null);
+    render(<AddressForm onSaved={() => {}} />);
+    pin("411037"); await settle();
+    pin("999999"); await settle();
+    expect([city().value, state().value]).toEqual(["", ""]); // Pune belonged to the old pincode
+  });
+
   it("failedLoadLeavesFields", async () => {
     lookupPincode.mockRejectedValue(new Error("nope"));
     render(<AddressForm onSaved={() => {}} />);

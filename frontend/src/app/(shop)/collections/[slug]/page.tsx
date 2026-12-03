@@ -62,7 +62,7 @@ async function CollectionView({ params, searchParams }: Props) {
         {collection.description && <p className="mx-auto mt-3 max-w-lg text-muted">{collection.description}</p>}
         {soon ? (
           <>
-            <p className="mx-auto mt-3 max-w-lg font-display text-2xl lowercase text-pink-deep">{collection.teaser || "coming soon"}</p>
+            {collection.teaser && <p className="mx-auto mt-3 max-w-lg font-display text-2xl lowercase text-pink-deep">{collection.teaser}</p>}
             <div className="mx-auto mt-10 max-w-md">
               <h2 className="mb-3 text-xl lowercase">be the first to know</h2>
               <JoinTheClub compact />

@@ -1,12 +1,15 @@
-import { readdirSync } from "node:fs";
-import { describe, expect, it } from "vitest";
-import RootError from "../error";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { useMenu } from "@/lib/menu-store";
 import ShopError from "./error";
 
 describe("shop error page", () => {
-  it("is the same page, inside the shop's layout", () => {
-    expect(ShopError).toBe(RootError);
-    // next to (shop)/layout.tsx, so Next renders it inside the header and footer
-    expect(readdirSync("src/app/(shop)")).toEqual(expect.arrayContaining(["layout.tsx", "error.tsx"]));
+  it("tellsTheHeaderThereIsNoHero", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { unmount } = render(<ShopError error={new Error("api down")} reset={() => {}} />);
+    expect(screen.getByRole("heading", { name: /something went wrong/ })).toBeInTheDocument();
+    expect(useMenu.getState().plainTop).toBe(true);
+    unmount();
+    expect(useMenu.getState().plainTop).toBe(false);
   });
 });

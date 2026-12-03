@@ -4,7 +4,7 @@ import type { Collection } from "@/lib/types";
 import { CollectionChips } from "./CollectionChips";
 
 export function CollectionCard({ collection, wide = false }: { collection: Collection; wide?: boolean }) {
-  const note = collection.teaser || collection.description;
+  const note = (collection.state === "COMING_SOON" && collection.teaser) || collection.description;
   return (
     <Link href={`/collections/${collection.slug}`} className="group block">
       <div className={`relative overflow-hidden rounded-3xl bg-blush ${wide ? "aspect-[4/5] sm:aspect-[21/9]" : "aspect-[4/5] sm:aspect-[4/3]"}`}>

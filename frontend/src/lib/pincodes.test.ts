@@ -57,11 +57,16 @@ describe("the committed pincode files", () => {
     }
     expect(all["411037"]).toEqual(["Pune", "Maharashtra"]);
     expect(all["400050"]).toEqual(["Mumbai", "Maharashtra"]);
+    expect(all["700107"], "a Kolkata pincode the directory files under the Andamans").toBeUndefined();
+    expect(all["500108"]).toBeUndefined();
+    expect(all["177001"]?.[0]).toBe("Hamirpur");
+    expect(all["422001"]?.[0]).toBe("Nashik");
+    expect(all["495001"]?.[0]).toBe("Bilaspur");
     expect(Object.keys(all).length).toBeGreaterThan(18_000);
     const states = new Set<string>(INDIAN_STATES);
     for (const [city, state] of Object.values(all)) {
       expect(states.has(state), state).toBe(true);
-      expect(city.length).toBeGreaterThan(1);
+      expect(city).toMatch(/^[\x20-\x7E]{2,}$/);
     }
   });
 });
