@@ -72,12 +72,13 @@ function pct(part: number, whole: number): string {
   return whole > 0 ? `${Math.round((100 * part) / whole)}%` : "—";
 }
 
-/** Viewed → added to bag → paid, last 30 days, each step as a share of the one before. */
+/** Viewed → added to bag → paid, last 30 days; bag adds as a share of viewers. */
 function FunnelCard({ funnel }: { funnel: Overview["funnel"] }) {
   const steps = [
     { label: "viewed a piece", value: funnel.viewed, share: null },
     { label: "added to bag", value: funnel.addedToBag, share: `${pct(funnel.addedToBag, funnel.viewed)} of viewers` },
-    { label: "paid for an order", value: funnel.ordered, share: `${pct(funnel.ordered, funnel.addedToBag)} of bag adders` },
+    // every buyer counts here, cookies or not, so a share of the (consenting) bag adders could pass 100%
+    { label: "paid for an order", value: funnel.ordered, share: null },
   ];
   return (
     <section aria-labelledby="ov-funnel" className="rounded-xl border border-ink/10 bg-white/70 p-4 sm:p-5">

@@ -45,8 +45,15 @@ describe("OverviewCards", () => {
     const funnel = screen.getByRole("region", { name: "shopper funnel" });
     expect(within(funnel).getByText("200")).toBeInTheDocument();
     expect(funnel).toHaveTextContent("15% of viewers");
-    expect(funnel).toHaveTextContent("20% of bag adders");
     expect(funnel).toHaveTextContent("only shoppers who accepted cookies are counted in the first two");
+  });
+
+  it("paidStepHasNoShareBecauseItCountsEveryBuyer", () => {
+    // most shoppers decline cookies, so buyers can outnumber the bag adders who were counted
+    renderAdmin(<OverviewCards overview={{ ...overview(), funnel: { viewed: 40, addedToBag: 2, ordered: 9 } }} />);
+    const funnel = screen.getByRole("region", { name: "shopper funnel" });
+    expect(funnel).not.toHaveTextContent("of bag adders");
+    expect(funnel).not.toHaveTextContent("450%");
   });
 
   it("funnelWithNoViewsShowsDashes", () => {

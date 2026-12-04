@@ -40,7 +40,7 @@ class EventController {
     @PostMapping("/api/events")
     ResponseEntity<Void> record(@Valid @RequestBody EventRequest req, @AuthenticationPrincipal AuthenticatedUser me,
             HttpServletRequest request, HttpServletResponse response) {
-        if (!"all".equals(cookie(request, CONSENT_COOKIE))) {
+        if (!consented(request)) {
             return ResponseEntity.noContent().build();
         }
         UUID anon = anonId(request);
@@ -53,9 +53,13 @@ class EventController {
         return ResponseEntity.noContent().build();
     }
 
-    /** Consent withdrawn: forget this browser's events and its anonymous id. */
+    /** Consent withdrawn: forget this browser's events and its anonymous id, and a signed-in shopper's own events. */
     @PostMapping("/api/events/forget")
-    ResponseEntity<Void> forget(HttpServletRequest request, HttpServletResponse response) {
+    ResponseEntity<Void> forget(@AuthenticationPrincipal AuthenticatedUser me, HttpServletRequest request,
+            HttpServletResponse response) {
+        if (me != null && me.role() == Role.CUSTOMER) {
+            events.forgetShopper(me.id());
+        }
         UUID anon = anonId(request);
         if (anon != null) {
             events.forgetBrowser(anon);
@@ -80,6 +84,10 @@ class EventController {
         } catch (IllegalArgumentException e) {
             return null;
         }
+    }
+
+    static boolean consented(HttpServletRequest request) {
+        return "all".equals(cookie(request, CONSENT_COOKIE));
     }
 
     private static String cookie(HttpServletRequest request, String name) {

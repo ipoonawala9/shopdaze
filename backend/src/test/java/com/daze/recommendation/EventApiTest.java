@@ -6,11 +6,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.daze.ApiTestSupport;
 import com.daze.support.TestClient;
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 class EventApiTest extends ApiTestSupport {
+
+    @Autowired com.daze.support.TestBeans.MutableClock clock;
+
+    @AfterEach
+    void resetClock() {
+        clock.reset();
+    }
 
     private TestClient consenting() {
         return client().setCookie("daze_consent", "all");
@@ -128,6 +138,34 @@ class EventApiTest extends ApiTestSupport {
         c.post("/api/events", view("rosie-sip-mini-dress")).andExpect(status().isNoContent());
         assertThat(count("user_id = ?::uuid", id)).isEqualTo(1);
         c.delete("/api/account", Map.of("password", "summer-in-goa-2026")).andExpect(status().isNoContent());
+        assertThat(count("user_id = ?::uuid", id)).isZero();
+    }
+
+    @Test
+    void dailyCapPerAddress() throws Exception {
+        // one request a second never trips the per-minute limit, but one address can't store more than 500 a day
+        TestClient c = consenting();
+        int first429 = -1;
+        for (int i = 0; i < 520 && first429 < 0; i++) {
+            clock.advance(Duration.ofSeconds(1));
+            var res = c.post("/api/events", view(i % 2 == 0 ? "avocado-set" : "lemonade-set")).andReturn().getResponse();
+            if (res.getStatus() == 429) {
+                first429 = i;
+            }
+        }
+        assertThat(first429).isBetween(500, 510); // the minute bucket refills one a second, so this is the daily one
+    }
+
+    @Test
+    void forgetAlsoForgetsTheSignedInShopper() throws Exception {
+        TestClient c = signedIn().setCookie("daze_consent", "all");
+        String id = json.readTree(c.get("/api/account/me").andReturn().getResponse().getContentAsString()).get("id").asString();
+        c.post("/api/events", view("rosie-sip-mini-dress")).andExpect(status().isNoContent());
+        // the same account browsing on another device, under another anonymous id
+        jdbc.sql("insert into events (user_id, anon_id, type, product_id) select ?::uuid, ?, 'VIEW', id from products where slug = 'lemonade-set'")
+                .params(id, UUID.randomUUID()).update();
+        c.setCookie("daze_aid", ""); // cookies cleared since
+        c.post("/api/events/forget", null).andExpect(status().isNoContent());
         assertThat(count("user_id = ?::uuid", id)).isZero();
     }
 }

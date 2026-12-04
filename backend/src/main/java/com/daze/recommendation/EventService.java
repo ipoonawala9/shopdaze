@@ -45,4 +45,9 @@ public class EventService {
     public void forgetBrowser(UUID anonId) {
         jdbc.sql("delete from events where anon_id = :anon").param("anon", anonId).update();
     }
+
+    /** Consent withdrawn while signed in: the account's events from every device go too. */
+    public void forgetShopper(UUID userId) {
+        jdbc.sql("delete from events where user_id = :u").param("u", userId).update();
+    }
 }

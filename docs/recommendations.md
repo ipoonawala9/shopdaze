@@ -25,7 +25,11 @@ The cookie banner offers **essential only** or **accept all**. Nothing below hap
 - Recently viewed is kept in that tab only, in session storage, and isn't sent anywhere.
 
 A shopper can change their mind at any time with **cookie choices** in the footer. Switching to essential
-only deletes that browser's events and its `daze_aid` cookie.
+only deletes that browser's events and its `daze_aid` cookie. When the shopper is signed in, it also deletes
+their account's events from every device.
+
+One address can store at most 500 events a day. Past that, events are dropped, so a script can't fill the
+database.
 
 **How long events are kept:**
 - Events are deleted after **180 days**, at the start of each nightly run.
@@ -39,7 +43,9 @@ only deletes that browser's events and its `daze_aid` cookie.
 
    This works from day one with no shoppers at all, and it always counts. It's rebuilt a few seconds after a
    product is published or changed.
-2. **Customers also bought.** Pieces that turn up together in paid orders and bags over the last year. A pair
+2. **Customers also bought.** Pieces that turn up together in paid orders, and in signed-in shoppers' bags,
+   over the last year. Bags of shoppers who aren't signed in don't count: anyone can invent a new browser, so
+   they could fake pairs. A pair
    needs at least 2 baskets in common before it counts.
 3. **Learned.** A model trained on every shopper's views (worth 1), bag adds (3) and purchases (5). It finds
    tastes that content can't see.
@@ -57,8 +63,10 @@ On a new store, suggestions are pure content and shift toward the other two as o
 **Complete the look** pairs tops with bottoms whose colours go together. Any pairing set by hand on the
 product's **complete the look** panel in the console comes first, up to 4.
 
-**Picked for you** starts from what the shopper looked at recently. When signed in, it also uses what they've
-bagged and bought in the last 30 days. It leaves out pieces they've already seen. With nothing to go on, it
+**Picked for you** starts from what the shopper looked at recently. When signed in **and** they accepted
+cookies, it also uses what they've bagged in the last 30 days and what they've bought. It ranks by content
+blended with the learned model, using the same weights as above, so new drops show up even before the model
+knows them. It leaves out pieces they've already seen. With nothing to go on, it
 shows **bestsellers** instead.
 
 Out-of-stock pieces always sort last.
@@ -119,4 +127,5 @@ The **overview** screen has a **shopper funnel** for the last 30 days:
 - **added to bag**: distinct shoppers who added to the bag
 - **paid for an order**: distinct shoppers who paid
 
-It counts only shoppers who accepted cookies, so it undercounts. Read it for trends, not totals.
+Views and bag adds count only shoppers who accepted cookies, so they undercount. Orders count every buyer, so
+the card shows no paid-to-bag percentage, which could pass 100%. Read it for trends, not totals.

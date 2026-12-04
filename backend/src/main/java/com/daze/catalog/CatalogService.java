@@ -53,7 +53,6 @@ public class CatalogService {
         return search.search(query);
     }
 
-    @Cacheable("suggest")
     /** "recently viewed": up to 12 ACTIVE pieces by slug, in the order asked; unknown slugs are left out. */
     public ProductPage bySlugs(List<String> slugs) {
         List<String> clean = slugs.stream().map(String::strip).filter(s -> !s.isEmpty()).toList();
@@ -64,6 +63,7 @@ public class CatalogService {
         return new ProductPage(items, items.size(), 0, Math.max(items.size(), 1), new com.daze.catalog.dto.Facets(List.of(), List.of(), 0, 0));
     }
 
+    @Cacheable("suggest")
     public List<Suggestion> suggest(String q) {
         return search.suggest(q, SUGGEST_LIMIT);
     }

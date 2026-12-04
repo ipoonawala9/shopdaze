@@ -67,7 +67,7 @@ public class RecommendationService {
         return new ProductRecommendations(look, more);
     }
 
-    /** From what this browser viewed recently and, when signed in, the shopper's own events and orders. */
+    /** From what this browser viewed recently and, for a consenting signed-in shopper ({@code userId}), their own events and orders. */
     public ForYou forYou(List<String> recentSlugs, UUID userId) {
         List<String> recent = recentSlugs.stream().filter(s -> s.matches("[a-z0-9-]{1,120}")).distinct().limit(MAX_RECENT).toList();
         Set<UUID> inputs = new LinkedHashSet<>();
@@ -87,10 +87,18 @@ public class RecommendationService {
                     .query(UUID.class).list());
         }
         if (!inputs.isEmpty()) {
-            List<UUID> picked = nearest(inputs, "LEARNED");
-            if (picked.isEmpty()) {
-                picked = nearest(inputs, "CONTENT");
+            // content covers every piece, new drops included; the learned model adds taste where it has a vector
+            Weights w = weights();
+            double total = w.content() + w.learned();
+            Map<UUID, Double> blended = new HashMap<>();
+            nearest(inputs, "CONTENT").forEach((id, score) -> blended.merge(id, score * w.content() / total, Double::sum));
+            if (w.learned() > 0) {
+                nearest(inputs, "LEARNED").forEach((id, score) -> blended.merge(id, score * w.learned() / total, Double::sum));
             }
+            List<UUID> picked = blended.entrySet().stream()
+                    .filter(e -> e.getValue() > 1e-9)
+                    .sorted(Map.Entry.<UUID, Double>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                    .map(Map.Entry::getKey).toList();
             List<ProductCard> items = inStockFirst(cards.cardsByIds(picked), FOR_YOU);
             if (!items.isEmpty()) {
                 return new ForYou(PICKED, items);
@@ -103,8 +111,8 @@ public class RecommendationService {
         return new ForYou(BESTSELLERS, inStockFirst(cards.cardsByIds(best), FOR_YOU));
     }
 
-    /** Products ranked by cosine to the average of the inputs' vectors in {@code space}; empty if no input has one. */
-    private List<UUID> nearest(Set<UUID> inputs, String space) {
+    /** Other products' cosine to the average of the inputs' vectors in {@code space}; empty if no input has one. */
+    private Map<UUID, Double> nearest(Set<UUID> inputs, String space) {
         Map<UUID, double[]> vectors = new HashMap<>();
         jdbc.sql("""
                         select e.product_id, e.vector from product_embeddings e join products p on p.id = e.product_id and p.status = 'ACTIVE'
@@ -135,15 +143,15 @@ public class RecommendationService {
             n++;
         }
         if (n == 0) {
-            return List.of();
+            return Map.of();
         }
-        double[] centre = mean;
-        return vectors.entrySet().stream()
-                .filter(e -> !inputs.contains(e.getKey()))
-                .map(e -> new Scored(e.getKey(), Vectors.cosine(centre, e.getValue())))
-                .filter(s -> s.score() > 1e-9)
-                .sorted(java.util.Comparator.comparingDouble(Scored::score).reversed().thenComparing(Scored::id))
-                .map(Scored::id).toList();
+        Map<UUID, Double> scores = new HashMap<>();
+        for (Map.Entry<UUID, double[]> e : vectors.entrySet()) {
+            if (!inputs.contains(e.getKey())) {
+                scores.put(e.getKey(), Vectors.cosine(mean, e.getValue()));
+            }
+        }
+        return scores;
     }
 
     /**

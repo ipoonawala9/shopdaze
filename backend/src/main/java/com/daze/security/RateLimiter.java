@@ -22,7 +22,7 @@ public class RateLimiter {
     public record Result(boolean allowed, long retryAfterSeconds) {}
 
     private final Cache<String, Bucket> buckets = Caffeine.newBuilder()
-            .expireAfterAccess(Duration.ofHours(1))
+            .expireAfterAccess(Duration.ofDays(1)) // the longest window, so a daily bucket isn't forgotten early
             .maximumSize(100_000)
             .build();
     private final TimeMeter time;

@@ -142,7 +142,7 @@ class RecommendationApiTest extends ApiTestSupport {
 
     @Test
     void signedInHistoryCounts() throws Exception {
-        TestClient c = signedIn();
+        TestClient c = signedIn().setCookie("daze_consent", "all");
         String user = json.readTree(c.get("/api/account/me").andReturn().getResponse().getContentAsString()).get("id").asString();
         jdbc.sql("insert into events (user_id, type, product_id) values (?::uuid, 'VIEW', ?)").params(user, id("lemonade-set")).update();
         JsonNode r = get(c, "/api/recommendations/for-you");
@@ -162,5 +162,40 @@ class RecommendationApiTest extends ApiTestSupport {
             c.get("/api/recommendations/for-you").andExpect(status().isOk());
         }
         c.get("/api/recommendations/for-you").andExpect(status().isTooManyRequests());
+    }
+
+    @Test
+    void signedInHistoryNeedsConsent() throws Exception {
+        // without analytics consent only what this tab sends counts, not the account's stored history
+        TestClient c = signedIn();
+        String user = json.readTree(c.get("/api/account/me").andReturn().getResponse().getContentAsString()).get("id").asString();
+        jdbc.sql("insert into events (user_id, type, product_id) values (?::uuid, 'VIEW', ?)").params(user, id("lemonade-set")).update();
+        UUID order = Fixtures.pendingOrder(jdbc, UUID.fromString(user));
+        Fixtures.addItem(jdbc, order, "lemonade-set", "M", 1);
+        jdbc.sql("update orders set status = 'PAID', paid_at = now() where id = ?").param(order).update();
+        assertThat(get(c, "/api/recommendations/for-you").get("reason").asString()).isEqualTo("bestsellers");
+        c.setCookie("daze_consent", "essential");
+        assertThat(get(c, "/api/recommendations/for-you").get("reason").asString()).isEqualTo("bestsellers");
+    }
+
+    @Test
+    void forYouStillShowsNewArrivalsOnceALearnedModelIsLive() throws Exception {
+        List<UUID> older = jdbc.sql("select id from products where status = 'ACTIVE'").query(UUID.class).list();
+        UUID drop = jdbc.sql("""
+                insert into products (slug, name, description, category_id, mrp_paise, sale_price_paise, status)
+                select 'lemonade-set-new-drop', 'lemonade set new drop', description, category_id, mrp_paise, sale_price_paise, 'ACTIVE'
+                from products where slug = 'lemonade-set' returning id""").query(UUID.class).single();
+        created.add(drop);
+        index.rebuildContentNow();
+        Map<UUID, double[]> learned = new java.util.HashMap<>();
+        for (UUID p : older) {
+            learned.put(p, p.equals(id("lemonade-set")) ? new double[] {1, 0} : new double[] {0.2, 1});
+        }
+        store.publish(Map.of("LEARNED", Map.of(id("lemonade-set"), List.of(new Scored(id("avocado-set"), 0.5)))), Map.of("LEARNED", learned));
+        jdbc.sql("insert into model_runs (started_at, finished_at, status, eligible_actors) values (now() + interval '2 days', now() + interval '2 days', 'PUBLISHED', 1000)").update();
+
+        JsonNode r = get(client(), "/api/recommendations/for-you?recent=lemonade-set");
+        assertThat(r.get("reason").asString()).isEqualTo("picked for you");
+        assertThat(slugs(r.get("items"))).contains("lemonade-set-new-drop").doesNotContain("lemonade-set");
     }
 }

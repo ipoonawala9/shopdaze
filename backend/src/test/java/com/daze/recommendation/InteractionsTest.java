@@ -54,10 +54,10 @@ class InteractionsTest extends ApiTestSupport {
         UUID pending = Fixtures.pendingOrder(jdbc, user);
         Fixtures.addItem(jdbc, pending, "lemonade-set", "M", 1);
         Fixtures.addItem(jdbc, pending, "avocado-set", "M", 1);
-        UUID anon = UUID.randomUUID();
-        event(null, anon, "ADD_TO_CART", "lemonade-set", since.plusSeconds(3_600));
-        event(null, anon, "ADD_TO_CART", "rosie-sip-mini-dress", since.plusSeconds(7_200));
-        event(null, anon, "VIEW", "vanilla-latte-mini-dress", since.plusSeconds(7_300)); // views aren't baskets
+        UUID shopper = Fixtures.newUser(jdbc);
+        event(shopper, null, "ADD_TO_CART", "lemonade-set", since.plusSeconds(3_600));
+        event(shopper, null, "ADD_TO_CART", "rosie-sip-mini-dress", since.plusSeconds(7_200));
+        event(shopper, null, "VIEW", "vanilla-latte-mini-dress", since.plusSeconds(7_300)); // views aren't baskets
 
         assertThat(interactions.baskets(since)).containsExactlyInAnyOrder(
                 Set.of(id("cherry-berry-top"), id("pina-colada-pants")),
@@ -65,16 +65,26 @@ class InteractionsTest extends ApiTestSupport {
     }
 
     @Test
+    void anonymousBagAddsMakeNoBaskets() {
+        // anyone can mint a fresh browser id, so only signed-in shoppers' bag adds can shape "customers also bought"
+        Instant since = FUTURE.plusSeconds(86_400 * 40);
+        UUID anon = UUID.randomUUID();
+        event(null, anon, "ADD_TO_CART", "lemonade-set", since.plusSeconds(60));
+        event(null, anon, "ADD_TO_CART", "avocado-set", since.plusSeconds(120));
+        assertThat(interactions.baskets(since)).isEmpty();
+    }
+
+    @Test
     void cartDaysUseIndianDates() {
         Instant since = FUTURE.plusSeconds(86_400 * 20);
-        UUID anon = UUID.randomUUID(), other = UUID.randomUUID();
+        UUID anon = Fixtures.newUser(jdbc), other = Fixtures.newUser(jdbc);
         Instant day = since.plusSeconds(86_400);
         // 18:00 and 19:00 UTC are 23:30 and 00:30 in India: two different days
-        event(null, anon, "ADD_TO_CART", "lemonade-set", day.plusSeconds(18 * 3600));
-        event(null, anon, "ADD_TO_CART", "avocado-set", day.plusSeconds(19 * 3600));
+        event(anon, null, "ADD_TO_CART", "lemonade-set", day.plusSeconds(18 * 3600));
+        event(anon, null, "ADD_TO_CART", "avocado-set", day.plusSeconds(19 * 3600));
         // 19:00 UTC and the next 10:00 UTC are the same Indian day
-        event(null, other, "ADD_TO_CART", "lemonade-set", day.plusSeconds(19 * 3600));
-        event(null, other, "ADD_TO_CART", "avocado-set", day.plusSeconds(34 * 3600));
+        event(other, null, "ADD_TO_CART", "lemonade-set", day.plusSeconds(19 * 3600));
+        event(other, null, "ADD_TO_CART", "avocado-set", day.plusSeconds(34 * 3600));
         assertThat(interactions.baskets(since)).containsExactly(Set.of(id("lemonade-set"), id("avocado-set")));
     }
 
@@ -87,10 +97,10 @@ class InteractionsTest extends ApiTestSupport {
                 select :slug, 'gone', category_id, 90000, 90000, 'ACTIVE' from products where slug = 'cherry-berry-top' returning id""")
                 .param("slug", slug).query(UUID.class).single();
         try {
-            UUID anon = UUID.randomUUID();
-            event(null, anon, "ADD_TO_CART", slug, since.plusSeconds(60));
-            event(null, anon, "ADD_TO_CART", "cherry-berry-top", since.plusSeconds(120));
-            event(null, anon, "ADD_TO_CART", "pina-colada-pants", since.plusSeconds(180));
+            UUID shopper = Fixtures.newUser(jdbc);
+            event(shopper, null, "ADD_TO_CART", slug, since.plusSeconds(60));
+            event(shopper, null, "ADD_TO_CART", "cherry-berry-top", since.plusSeconds(120));
+            event(shopper, null, "ADD_TO_CART", "pina-colada-pants", since.plusSeconds(180));
             jdbc.sql("update products set status = 'ARCHIVED' where id = ?").param(archived).update();
             assertThat(interactions.baskets(since)).containsExactly(Set.of(id("cherry-berry-top"), id("pina-colada-pants")));
             assertThat(interactions.triples(100_000, 1_000_000)).noneMatch(t -> t.productId().equals(archived));

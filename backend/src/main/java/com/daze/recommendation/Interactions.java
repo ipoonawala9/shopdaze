@@ -29,7 +29,10 @@ public class Interactions {
         this.jdbc = jdbc;
     }
 
-    /** One basket per paid sale order and per actor-day (Indian date) of bag adds; baskets of two or more pieces. */
+    /**
+     * One basket per paid sale order and per signed-in shopper-day (Indian date) of bag adds; baskets of two or more
+     * pieces. Anonymous bag adds don't count: anyone can mint browser ids, so they could steer the pairs.
+     */
     public List<Set<UUID>> baskets(Instant since) {
         return jdbc.sql("""
                         with lines as (
@@ -37,11 +40,11 @@ public class Interactions {
                             from orders o join order_items oi on oi.order_id = o.id
                             where o.kind = 'SALE' and o.status in ('PAID', 'REFUNDED') and o.paid_at >= :since
                             union all
-                            select coalesce('u:' || e.user_id, 'a:' || e.anon_id) || '@'
+                            select 'u:' || e.user_id || '@'
                                        || ((e.created_at at time zone 'Asia/Kolkata')::date)::text,
                                    e.product_id
                             from events e
-                            where e.type = 'ADD_TO_CART' and e.created_at >= :since
+                            where e.type = 'ADD_TO_CART' and e.user_id is not null and e.created_at >= :since
                         )
                         select array_agg(distinct l.product_id) as products
                         from lines l join products p on p.id = l.product_id and p.status = 'ACTIVE'

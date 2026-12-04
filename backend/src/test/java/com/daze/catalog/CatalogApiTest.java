@@ -160,6 +160,16 @@ class CatalogApiTest extends CatalogTestSupport {
         api("/api/products?pageSize=0").andExpect(status().isOk()).andExpect(jsonPath("$.pageSize").value(1));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired org.springframework.cache.CacheManager caches;
+
+    @Test
+    void suggestionsAreCached() throws Exception {
+        client().get("/api/search/suggest?q=lemonade").andExpect(status().isOk());
+        var cache = caches.getCache("suggest");
+        org.assertj.core.api.Assertions.assertThat(cache).isNotNull();
+        org.assertj.core.api.Assertions.assertThat(cache.get("lemonade")).isNotNull();
+    }
+
     @Test
     void productsBySlugsKeepsOrder() throws Exception {
         api("/api/products?slugs=pina-colada-pants,no-such-piece,avocado-set,pina-colada-pants")
