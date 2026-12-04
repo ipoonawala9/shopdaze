@@ -1,13 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { type Consent, setConsent, useConsent } from "@/lib/consent";
+import { type Consent, setConsent, useConsentBannerOpen } from "@/lib/consent";
+import { forgetBrowsing } from "@/lib/events";
 
 export function CookieBanner() {
-  const consent = useConsent();
-  if (consent !== "unset") return null;
+  const open = useConsentBannerOpen();
+  if (!open) return null;
 
-  const choose = (value: Consent) => setConsent(value);
+  const choose = (value: Consent) => {
+    if (value === "essential") void forgetBrowsing();
+    setConsent(value);
+  };
 
   return (
     <div role="region" aria-label="cookie choices" className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-xl rounded-2xl border border-line bg-cream p-5 shadow-xl sm:inset-x-6">

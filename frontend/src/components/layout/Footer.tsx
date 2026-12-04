@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { InstagramIcon } from "@/components/ui/Icons";
+import { CookieChoices } from "./CookieChoices";
 import { POLICIES, SHOP_LINKS, SITE } from "@/lib/site";
 import type { SiteFooter } from "@/lib/types";
 
@@ -37,6 +38,7 @@ export function Footer({ newsletter, legal }: { newsletter?: ReactNode; legal: S
             <li><Link href="/about" className={linkCls}>about us</Link></li>
             <li><Link href="/track" className={linkCls}>track your order</Link></li>
             <li><Link href="/contact" className={linkCls}>contact</Link></li>
+            <li><CookieChoices className={linkCls} /></li>
           </ul>
         </div>
 

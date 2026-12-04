@@ -63,6 +63,14 @@ public final class TestClient {
         return c == null ? null : c.getValue();
     }
 
+    /** Sets a cookie as if the browser (e.g. the storefront's JavaScript) had stored it. */
+    public TestClient setCookie(String name, String value) {
+        Cookie c = new Cookie(name, value);
+        c.setPath("/");
+        others.put(name, c);
+        return this;
+    }
+
     public String ip() {
         return ip;
     }

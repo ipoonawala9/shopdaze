@@ -6,6 +6,7 @@ import { Gallery } from "@/components/product/Gallery";
 import { PriceTag } from "@/components/product/PriceTag";
 import { ProductAccordions } from "@/components/product/ProductAccordions";
 import { ProductPurchase } from "@/components/product/ProductPurchase";
+import { TrackView } from "@/components/product/TrackView";
 import { BlockSkeleton } from "@/components/ui/Skeletons";
 import { NotFoundError, serverFetch } from "@/lib/server-api";
 import type { ProductDetail } from "@/lib/types";
@@ -36,6 +37,7 @@ async function ProductView({ params }: Props) {
   if (!product) notFound();
   return (
     <div className="grid gap-8 lg:grid-cols-[1.15fr_1fr] lg:gap-14">
+      <TrackView slug={product.slug} />
       <Gallery images={product.images} name={product.name} />
       <div className="lg:sticky lg:top-24 lg:self-start">
         <nav aria-label="breadcrumb" className="mb-4 text-xs lowercase text-muted">

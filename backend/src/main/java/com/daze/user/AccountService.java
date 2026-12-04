@@ -100,7 +100,7 @@ public class AccountService {
 
     /**
      * Anonymises the account and removes everything that identifies the person: addresses, pending
-     * email links and their newsletter subscription. Order records (Plan 2) stay for tax purposes.
+     * email links, their newsletter subscription and their browsing events. Order records (Plan 2) stay for tax purposes.
      * The password check runs before the transaction; the erase is one short write.
      */
     public void deleteAccount(UUID userId, String password) {
@@ -116,6 +116,7 @@ public class AccountService {
         tx.executeWithoutResult(status -> {
             addresses.deleteAllForUser(userId);
             jdbc.sql("delete from auth_tokens where user_id = :id").param("id", userId).update();
+            jdbc.sql("delete from events where user_id = :id").param("id", userId).update();
             jdbc.sql("delete from newsletter_subscribers where email = :email").param("email", formerEmail).update();
             jdbc.sql("""
                             update users set email = :email, full_name = 'Deleted user', phone = null,

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useBagDrawer, useCart } from "@/lib/cart-store";
+import { track } from "@/lib/events";
 import type { ProductDetail, Size } from "@/lib/types";
 import { DeliveryCheck } from "./DeliveryCheck";
 import { SizeChartButton } from "./SizeChartModal";
@@ -16,6 +17,7 @@ export function ProductPurchase({ product }: { product: ProductDetail }) {
     if (!size) return;
     add({ slug: product.slug, name: product.name, size: size as Size, salePrice: product.salePrice, mrp: product.mrp, image: product.image });
     openBag(true);
+    track("ADD_TO_CART", product.slug);
   }
   return (
     <div className="space-y-5">
