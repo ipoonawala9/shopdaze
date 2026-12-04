@@ -5,6 +5,7 @@ import { FeaturedCollection } from "@/components/home/FeaturedCollection";
 import { HomeHero } from "@/components/home/HomeHero";
 import { InstagramTiles } from "@/components/home/InstagramTiles";
 import { JoinTheClub } from "@/components/home/JoinTheClub";
+import { PickedForYou } from "@/components/home/PickedForYou";
 import { Section } from "@/components/ui/Section";
 import { BlockSkeleton, GridSkeleton } from "@/components/ui/Skeletons";
 
@@ -19,6 +20,7 @@ export default function Home() {
         <Suspense fallback={<Section title="what's on the menu?"><GridSkeleton /></Section>}>
           <FeaturedCollection />
         </Suspense>
+        <PickedForYou />
         <Section kicker="shop by category" title="find your favourite">
           <Suspense fallback={<BlockSkeleton className="h-72" />}>
             <CategoryTiles />

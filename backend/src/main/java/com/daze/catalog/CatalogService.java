@@ -15,6 +15,8 @@ import org.springframework.stereotype.Service;
 @Service
 public class CatalogService {
 
+    static final int MAX_SLUGS = 12;
+
     static final int SUGGEST_LIMIT = 6;
 
     private final CatalogRepository catalog;
@@ -52,6 +54,16 @@ public class CatalogService {
     }
 
     @Cacheable("suggest")
+    /** "recently viewed": up to 12 ACTIVE pieces by slug, in the order asked; unknown slugs are left out. */
+    public ProductPage bySlugs(List<String> slugs) {
+        List<String> clean = slugs.stream().map(String::strip).filter(s -> !s.isEmpty()).toList();
+        if (clean.size() > MAX_SLUGS) {
+            throw new com.daze.common.BadRequestException("ask for at most " + MAX_SLUGS + " pieces");
+        }
+        List<com.daze.catalog.dto.ProductCard> items = search.cardsBySlugs(clean);
+        return new ProductPage(items, items.size(), 0, Math.max(items.size(), 1), new com.daze.catalog.dto.Facets(List.of(), List.of(), 0, 0));
+    }
+
     public List<Suggestion> suggest(String q) {
         return search.suggest(q, SUGGEST_LIMIT);
     }

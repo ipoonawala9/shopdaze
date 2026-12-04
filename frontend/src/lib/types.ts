@@ -61,3 +61,9 @@ export type Announcement = { enabled: boolean; text: string };
 export type SiteFooter = { legalName: string; registeredAddress: string | null; registrationLine: string | null };
 /** GET /api/site: the announcement (null when off), the hero banners and the footer's company details. */
 export type SiteChrome = { announcement: Announcement | null; heroSlides: HeroSlide[]; footer: SiteFooter };
+
+/** The rows under a product page; no piece appears in both. */
+export type ProductRecommendations = { completeTheLook: ProductCardData[]; youMayAlsoLike: ProductCardData[] };
+
+/** The home page's personal row: "picked for you", or "bestsellers" with nothing to go on. */
+export type ForYou = { reason: "picked for you" | "bestsellers"; items: ProductCardData[] };

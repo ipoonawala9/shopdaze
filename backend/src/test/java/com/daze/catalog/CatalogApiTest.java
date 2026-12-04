@@ -159,4 +159,14 @@ class CatalogApiTest extends CatalogTestSupport {
         api("/api/products?pageSize=10000").andExpect(status().isOk()).andExpect(jsonPath("$.pageSize").value(48));
         api("/api/products?pageSize=0").andExpect(status().isOk()).andExpect(jsonPath("$.pageSize").value(1));
     }
+
+    @Test
+    void productsBySlugsKeepsOrder() throws Exception {
+        api("/api/products?slugs=pina-colada-pants,no-such-piece,avocado-set,pina-colada-pants")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[*].slug").value(org.hamcrest.Matchers.contains("pina-colada-pants", "avocado-set")))
+                .andExpect(jsonPath("$.total").value(2));
+        String thirteen = String.join(",", java.util.Collections.nCopies(13, "avocado-set"));
+        api("/api/products?slugs=" + thirteen).andExpect(status().isBadRequest());
+    }
 }

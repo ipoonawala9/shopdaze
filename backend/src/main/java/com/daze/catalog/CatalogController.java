@@ -49,7 +49,11 @@ class CatalogController {
             @RequestParam(required = false) Boolean onSale,
             @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "" + ProductQuery.DEFAULT_PAGE_SIZE) int pageSize) {
+            @RequestParam(defaultValue = "" + ProductQuery.DEFAULT_PAGE_SIZE) int pageSize,
+            @RequestParam(required = false) List<String> slugs) {
+        if (slugs != null) {
+            return catalog.bySlugs(slugs);
+        }
         return catalog.search(new ProductQuery(q, category, collection, sizes, colours, minPrice, maxPrice, onSale,
                 ProductSort.fromParam(sort), page, pageSize));
     }

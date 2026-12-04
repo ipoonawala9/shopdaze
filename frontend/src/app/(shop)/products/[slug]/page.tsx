@@ -6,6 +6,8 @@ import { Gallery } from "@/components/product/Gallery";
 import { PriceTag } from "@/components/product/PriceTag";
 import { ProductAccordions } from "@/components/product/ProductAccordions";
 import { ProductPurchase } from "@/components/product/ProductPurchase";
+import { RecentlyViewed } from "@/components/product/RecentlyViewed";
+import { RecommendationRows } from "@/components/product/RecommendationRows";
 import { TrackView } from "@/components/product/TrackView";
 import { BlockSkeleton } from "@/components/ui/Skeletons";
 import { NotFoundError, serverFetch } from "@/lib/server-api";
@@ -36,6 +38,7 @@ async function ProductView({ params }: Props) {
   const product = await load((await params).slug);
   if (!product) notFound();
   return (
+    <>
     <div className="grid gap-8 lg:grid-cols-[1.15fr_1fr] lg:gap-14">
       <TrackView slug={product.slug} />
       <Gallery images={product.images} name={product.name} />
@@ -53,6 +56,11 @@ async function ProductView({ params }: Props) {
         <div className="mt-8"><ProductAccordions product={product} /></div>
       </div>
     </div>
+    <Suspense fallback={null}>
+      <RecommendationRows slug={product.slug} />
+    </Suspense>
+    <RecentlyViewed slug={product.slug} />
+    </>
   );
 }
 
