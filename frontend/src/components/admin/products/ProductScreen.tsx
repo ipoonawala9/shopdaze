@@ -12,6 +12,7 @@ import { PageTitle, Panel } from "../AdminUi";
 import { ListState } from "../ListControls";
 import { StatusChip } from "../StatusChip";
 import { MediaManager } from "./MediaManager";
+import { PairingsEditor } from "./PairingsEditor";
 import { ProductEditor } from "./ProductEditor";
 import { StatusActions } from "./StatusActions";
 import { StockGrid } from "./StockGrid";
@@ -91,6 +92,9 @@ export function ProductScreen({ id }: { id: string }) {
         <div className="space-y-6 xl:sticky xl:top-10 xl:self-start">
           <Panel title="stock" id="product-stock" aside={<span className="text-xs text-muted">held = in open checkouts</span>}>
             <StockGrid key={version} variants={product.variants} />
+          </Panel>
+          <Panel title="complete the look" id="product-pairings">
+            <PairingsEditor productId={product.id} />
           </Panel>
         </div>
       </div>

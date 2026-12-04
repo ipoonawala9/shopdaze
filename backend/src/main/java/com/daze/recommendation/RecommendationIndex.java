@@ -21,6 +21,7 @@ public class RecommendationIndex {
 
     private static final Logger log = LoggerFactory.getLogger(RecommendationIndex.class);
     static final int TOP_K = 12;
+    static final int COMPLEMENTS_K = 6;
 
     private final RecommendationStore store;
     private final JdbcClient jdbc;
@@ -63,12 +64,16 @@ public class RecommendationIndex {
         }
     }
 
-    /** Rebuilds content similarity and embeddings for ACTIVE products, now, on this thread. */
+    /** Rebuilds content similarity, complete-the-look and content embeddings for ACTIVE products, now, on this thread. */
     public void rebuildContentNow() {
         building.lock();
         try {
-            var vectors = ContentModel.vectors(store.activeFeatures());
-            store.publish(Map.of("SIMILAR", ContentModel.similar(vectors, TOP_K)), Map.of("CONTENT", vectors));
+            var features = store.activeFeatures();
+            var vectors = ContentModel.vectors(features);
+            store.publish(Map.of(
+                            "SIMILAR", ContentModel.similar(vectors, TOP_K),
+                            "COMPLEMENT", CompleteTheLook.compute(features, vectors, COMPLEMENTS_K)),
+                    Map.of("CONTENT", vectors));
         } finally {
             building.unlock();
         }
