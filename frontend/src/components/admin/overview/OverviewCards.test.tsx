@@ -20,6 +20,7 @@ const overview = (): Overview => ({
   toPack: 4, needsAttention: 1, exchangesWaiting: 2, pendingRefunds: 0,
   lowStock: [{ productName: "avo dress", slug: "avo-dress", size: "M", free: 1 }],
   topProducts: [{ name: "cherry top", slug: "cherry-top", qty: 9, revenuePaise: 1800000 }],
+  funnel: { viewed: 200, addedToBag: 30, ordered: 6 },
 });
 
 describe("OverviewCards", () => {
@@ -38,5 +39,20 @@ describe("OverviewCards", () => {
     expect(screen.getByRole("link", { name: /4\s*to pack/ })).toHaveAttribute("href", "/k7Qp-2vX_9mLr4Tz/orders");
     expect(screen.getByRole("link", { name: /1\s*needs attention/ })).toHaveAttribute("href", "/k7Qp-2vX_9mLr4Tz/orders?tab=needs-attention");
     expect(screen.getByRole("link", { name: /0\s*pending refunds/ })).toHaveAttribute("href", "/k7Qp-2vX_9mLr4Tz/orders?tab=pending-refunds");
+  });
+  it("funnelShowsPercentages", () => {
+    renderAdmin(<OverviewCards overview={overview()} />);
+    const funnel = screen.getByRole("region", { name: "shopper funnel" });
+    expect(within(funnel).getByText("200")).toBeInTheDocument();
+    expect(funnel).toHaveTextContent("15% of viewers");
+    expect(funnel).toHaveTextContent("20% of bag adders");
+    expect(funnel).toHaveTextContent("only shoppers who accepted cookies are counted in the first two");
+  });
+
+  it("funnelWithNoViewsShowsDashes", () => {
+    renderAdmin(<OverviewCards overview={{ ...overview(), funnel: { viewed: 0, addedToBag: 0, ordered: 2 } }} />);
+    const funnel = screen.getByRole("region", { name: "shopper funnel" });
+    expect(funnel).not.toHaveTextContent("NaN");
+    expect(funnel).not.toHaveTextContent("Infinity");
   });
 });

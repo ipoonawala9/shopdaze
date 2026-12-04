@@ -107,7 +107,20 @@ export type Overview = {
   pendingRefunds: number;
   lowStock: { productName: string; slug: string; size: string; free: number }[];
   topProducts: { name: string; slug: string; qty: number; revenuePaise: number }[];
+  /** Last 30 days: distinct shoppers who viewed, who added to bag (both need cookie consent), customers who paid. */
+  funnel: { viewed: number; addedToBag: number; ordered: number };
 };
+
+/* ---- recommendation model runs (`/api/admin/models`) ---- */
+
+export type ModelRunStatus = "RUNNING" | "PUBLISHED" | "KEPT" | "FAILED" | "SKIPPED";
+export type ModelRun = {
+  id: number; startedAt: string; finishedAt: string | null; status: ModelRunStatus;
+  actors: number | null; eligibleActors: number | null; interactions: number | null; baskets: number | null;
+  precisionLearned: number | null; recallLearned: number | null; precisionBaseline: number | null; recallBaseline: number | null;
+  note: string | null;
+};
+export type ModelsOverview = { minEligibleActors: number; runs: ModelRun[] };
 
 /* ---- customers (`/api/admin/customers`) ---- */
 

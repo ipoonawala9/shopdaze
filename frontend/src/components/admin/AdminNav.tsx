@@ -12,6 +12,7 @@ export const ADMIN_SECTIONS = [
   { href: "/exchanges", label: "exchanges" },
   { href: "/customers", label: "customers" },
   { href: "/content", label: "content" },
+  { href: "/models", label: "suggestions" },
   { href: "/settings", label: "settings" },
   { href: "/admins", label: "admins" },
   { href: "/audit", label: "audit log" },

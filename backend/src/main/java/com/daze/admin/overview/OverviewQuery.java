@@ -1,6 +1,7 @@
 package com.daze.admin.overview;
 
 import com.daze.admin.overview.dto.Overview;
+import com.daze.admin.overview.dto.Overview.Funnel;
 import com.daze.admin.overview.dto.Overview.LowStock;
 import com.daze.admin.overview.dto.Overview.Revenue;
 import com.daze.admin.overview.dto.Overview.TopProduct;
@@ -70,7 +71,18 @@ public class OverviewQuery {
                 .param("from", Timestamp.from(start30))
                 .query((rs, i) -> new TopProduct(rs.getString("name"), rs.getString("slug"), rs.getInt("qty"), rs.getLong("revenue"))).list();
 
-        return new Overview(revenue, byStatus, toPack, needsAttention, exchangesWaiting, pendingRefunds, lowStock, top);
+        Timestamp from30 = Timestamp.from(start30);
+        Funnel funnel = new Funnel(actors("VIEW", from30), actors("ADD_TO_CART", from30),
+                jdbc.sql("select count(distinct user_id) from orders where kind = 'SALE' and paid_at >= :from")
+                        .param("from", from30).query(Integer.class).single());
+
+        return new Overview(revenue, byStatus, toPack, needsAttention, exchangesWaiting, pendingRefunds, lowStock, top, funnel);
+    }
+
+    /** Distinct shoppers (an account, or else a browser) with this kind of event since {@code from}. */
+    private int actors(String type, Timestamp from) {
+        return jdbc.sql("select count(distinct coalesce('u:' || user_id, 'a:' || anon_id)) from events where type = :type and created_at >= :from")
+                .param("type", type).param("from", from).query(Integer.class).single();
     }
 
     private Window window(Instant from) {

@@ -36,6 +36,7 @@ class OverviewApiTest extends AdminTestSupport {
         jdbc.sql("delete from payments").update();
         jdbc.sql("update orders set exchange_of = null").update();
         jdbc.sql("delete from orders").update();
+        jdbc.sql("delete from events").update();
         String email = uniqueAdminEmail();
         admin = signInAdmin(email, ADMIN_PASSWORD, createAdmin(email, ADMIN_PASSWORD));
     }
@@ -181,5 +182,27 @@ class OverviewApiTest extends AdminTestSupport {
                     .param("k", kind).param("n", one).update();
         }
         assertThat(overview().path("pendingRefunds").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void funnelCountsDistinctActors() throws Exception {
+        java.util.UUID avocado = jdbc.sql("select id from products where slug = 'avocado-set'").query(java.util.UUID.class).single();
+        java.util.UUID lemonade = jdbc.sql("select id from products where slug = 'lemonade-set'").query(java.util.UUID.class).single();
+        java.util.UUID browser = java.util.UUID.randomUUID(), other = java.util.UUID.randomUUID(), stale = java.util.UUID.randomUUID();
+        java.util.UUID user = Fixtures.newUser(jdbc);
+        String insert = "insert into events (user_id, anon_id, type, product_id, created_at) values (?, ?, ?, ?, ?)";
+        java.sql.Timestamp now = java.sql.Timestamp.from(clock.instant());
+        jdbc.sql(insert).params(null, browser, "VIEW", avocado, now).update();
+        jdbc.sql(insert).params(null, browser, "VIEW", lemonade, now).update();       // same browser: one shopper
+        jdbc.sql(insert).params(user, other, "VIEW", avocado, now).update();
+        jdbc.sql(insert).params(user, other, "ADD_TO_CART", avocado, now).update();
+        jdbc.sql(insert).params(null, stale, "VIEW", avocado,
+                java.sql.Timestamp.from(clock.instant().minus(java.time.Duration.ofDays(31)))).update(); // too old
+        paid("avocado-set", "M", 1);
+
+        JsonNode funnel = overview().get("funnel");
+        assertThat(funnel.get("viewed").asInt()).isEqualTo(2);
+        assertThat(funnel.get("addedToBag").asInt()).isEqualTo(1);
+        assertThat(funnel.get("ordered").asInt()).isEqualTo(1);
     }
 }

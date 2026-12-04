@@ -68,7 +68,38 @@ function Attention({ count, label, href, done }: { count: number; label: string;
   );
 }
 
-/** The overview's content: revenue, what needs doing, low stock and best sellers. No funnel yet. */
+function pct(part: number, whole: number): string {
+  return whole > 0 ? `${Math.round((100 * part) / whole)}%` : "—";
+}
+
+/** Viewed → added to bag → paid, last 30 days, each step as a share of the one before. */
+function FunnelCard({ funnel }: { funnel: Overview["funnel"] }) {
+  const steps = [
+    { label: "viewed a piece", value: funnel.viewed, share: null },
+    { label: "added to bag", value: funnel.addedToBag, share: `${pct(funnel.addedToBag, funnel.viewed)} of viewers` },
+    { label: "paid for an order", value: funnel.ordered, share: `${pct(funnel.ordered, funnel.addedToBag)} of bag adders` },
+  ];
+  return (
+    <section aria-labelledby="ov-funnel" className="rounded-xl border border-ink/10 bg-white/70 p-4 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="ov-funnel" className="text-xs font-semibold uppercase tracking-[0.16em] text-ink/60">shopper funnel</h2>
+        <span className="text-xs text-muted">last 30 days</span>
+      </div>
+      <ol className="grid gap-3 sm:grid-cols-3">
+        {steps.map((s) => (
+          <li key={s.label} className="border-l-2 border-pink-deep/40 pl-3">
+            <p className="text-2xl font-semibold tabular-nums leading-none">{s.value}</p>
+            <p className="mt-1 text-sm lowercase">{s.label}</p>
+            {s.share && <p className="text-xs text-muted">{s.share}</p>}
+          </li>
+        ))}
+      </ol>
+      <p className="mt-4 text-xs text-muted">only shoppers who accepted cookies are counted in the first two.</p>
+    </section>
+  );
+}
+
+/** The overview's content: revenue, what needs doing, the shopper funnel, low stock and best sellers. */
 export function OverviewCards({ overview }: { overview: Overview }) {
   const o = overview;
   return (
@@ -83,6 +114,8 @@ export function OverviewCards({ overview }: { overview: Overview }) {
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {WINDOWS.map(({ key, label }) => <RevenueCard key={key} label={label} window={o.revenue[key]} />)}
       </div>
+
+      <FunnelCard funnel={o.funnel} />
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <Panel title="low stock" id="ov-low" aside={<span className="text-xs text-muted">sizes with 2 or fewer free</span>}>
