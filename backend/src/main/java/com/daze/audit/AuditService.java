@@ -126,6 +126,7 @@ public class AuditService {
         public static final String IMAGE_UPDATED = "IMAGE_UPDATED";
         public static final String IMAGES_REORDERED = "IMAGES_REORDERED";
         public static final String IMAGE_REMOVED = "IMAGE_REMOVED";
+        public static final String MODEL_RUN_REQUESTED = "MODEL_RUN_REQUESTED";
         public static final String PAIRINGS_UPDATED = "PAIRINGS_UPDATED";
         public static final String COLLECTION_SAVED = "COLLECTION_SAVED";
         public static final String COLLECTION_DELETED = "COLLECTION_DELETED";

@@ -32,6 +32,7 @@ create table model_runs (
     eligible_actors     int,
     interactions        int,
     baskets             int,
+    input_mark          text,
     precision_learned   double precision,
     recall_learned      double precision,
     precision_baseline  double precision,
