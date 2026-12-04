@@ -70,6 +70,31 @@ public class ProductSearchRepository {
         return new ProductPage(items, total, query.page(), query.pageSize(), facets(base, params));
     }
 
+    /** Cards for ACTIVE products among {@code ids}, in the order given; others are left out. */
+    public List<ProductCard> cardsByIds(List<java.util.UUID> ids) {
+        return cardsWhere("p.id = any(:keys)", ids.toArray(java.util.UUID[]::new), ids, "id");
+    }
+
+    /** Cards for ACTIVE products among {@code slugs}, in the order given; others are left out. */
+    public List<ProductCard> cardsBySlugs(List<String> slugs) {
+        return cardsWhere("p.slug = any(:keys)", slugs.toArray(String[]::new), slugs, "slug");
+    }
+
+    private <K> List<ProductCard> cardsWhere(String match, Object[] keys, List<K> order, String keyColumn) {
+        if (order.isEmpty()) {
+            return List.of();
+        }
+        Map<Object, ProductCard> byKey = new HashMap<>();
+        jdbc.sql("select p." + keyColumn + " as key, " + CARD_COLUMNS + FROM + "where p.status = 'ACTIVE' and " + match)
+                .param("keys", keys).param("now", java.sql.Timestamp.from(clock.instant()))
+                .query(rs -> {
+                    byKey.put(rs.getObject("key"), card(rs.getString("slug"), rs.getString("name"), rs.getString("colour_label"),
+                            rs.getLong("mrp_paise"), rs.getLong("price_paise"), rs.getString("image"),
+                            rs.getString("hover_image"), rs.getBoolean("sold_out"), List.of((String[]) rs.getArray("photos").getArray())));
+                });
+        return order.stream().distinct().map(byKey::get).filter(java.util.Objects::nonNull).toList();
+    }
+
     public List<Suggestion> suggest(String rawQuery, int limit) {
         String q = rawQuery == null ? "" : TextSanitizer.stripControl(rawQuery).strip();
         if (q.codePointCount(0, q.length()) < 2) {

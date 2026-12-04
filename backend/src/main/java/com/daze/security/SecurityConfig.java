@@ -41,6 +41,7 @@ public class SecurityConfig {
                 new RateLimitRule(HttpMethod.GET, "/api/shipping/check", new RateLimitPolicy("delivery-check", 20, Duration.ofMinutes(1))),
                 new RateLimitRule(HttpMethod.POST, "/api/webhooks/delhivery/*", new RateLimitPolicy("delhivery-webhook", 120, Duration.ofMinutes(1))),
                 new RateLimitRule(HttpMethod.POST, "/api/events", new RateLimitPolicy("events", 60, Duration.ofMinutes(1))),
+                new RateLimitRule(HttpMethod.GET, "/api/recommendations/for-you", new RateLimitPolicy("for-you", 60, Duration.ofMinutes(1))),
                 new RateLimitRule(HttpMethod.POST, "/api/track", new RateLimitPolicy("track", 10, Duration.ofMinutes(15))),
                 new RateLimitRule(HttpMethod.POST, "/api/account/uploads/exchange-photo", new RateLimitPolicy("exchange-photo", 20, Duration.ofHours(1))),
                 new RateLimitRule(HttpMethod.POST, "/api/admin/auth/login", new RateLimitPolicy("admin-login", 5, Duration.ofMinutes(15))),
