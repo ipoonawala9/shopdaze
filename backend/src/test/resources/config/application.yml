@@ -18,3 +18,5 @@ daze:
     api-secret: test-secret
   scheduling:
     enabled: false
+  recommendations:
+    rebuild-debounce: 0s

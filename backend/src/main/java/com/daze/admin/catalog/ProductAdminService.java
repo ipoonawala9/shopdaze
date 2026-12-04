@@ -13,6 +13,7 @@ import com.daze.common.ConflictException;
 import com.daze.common.LikeEscape;
 import com.daze.common.NotFoundException;
 import com.daze.common.PageResult;
+import com.daze.recommendation.RecommendationIndex;
 import com.daze.storefront.StorefrontRevalidator;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -56,15 +57,17 @@ public class ProductAdminService {
     private final AuditService audit;
     private final CatalogService catalog;
     private final StorefrontRevalidator revalidator;
+    private final RecommendationIndex recommendations;
     private final Clock clock;
 
     ProductAdminService(JdbcClient jdbc, TransactionTemplate tx, AuditService audit, CatalogService catalog,
-            StorefrontRevalidator revalidator, Clock clock) {
+            StorefrontRevalidator revalidator, RecommendationIndex recommendations, Clock clock) {
         this.jdbc = jdbc;
         this.tx = tx;
         this.audit = audit;
         this.catalog = catalog;
         this.revalidator = revalidator;
+        this.recommendations = recommendations;
         this.clock = clock;
     }
 
@@ -275,6 +278,7 @@ public class ProductAdminService {
     void published() {
         catalog.evictAll();
         revalidator.revalidate("catalog");
+        recommendations.requestContentRebuild();
     }
 
     private record Locked(String slug, Instant updatedAt, Instant firstPublishedAt) {}
