@@ -72,6 +72,13 @@ Check these on the Cloudinary account before go-live:
 - **API signatures use SHA-1** (in the account's security settings). The API signs with SHA-1; an account set to SHA-256 will reject every upload.
 - **Folder mode is fixed, not dynamic.** Uploads go to a `folder` such as `daze/products`, which is what fixed folder mode means. In dynamic mode the folder isn't part of the public id and the API's checks on returned ids would fail.
 
+## Suggestions
+
+**suggestions** in the console menu shows the nightly model runs (03:15 India time) and has a **run now**
+button. Each product has a **complete the look** panel for hand-picked pairings, up to 4. Expect "kept the
+current suggestions" until 200 shoppers have each looked at 3 or more pieces. How it all works, and what's
+stored for how long, is in [recommendations.md](recommendations.md).
+
 ## What the console records
 
 Every admin write, sign-in, customer view and order view is written to the audit log (the **audit log**
