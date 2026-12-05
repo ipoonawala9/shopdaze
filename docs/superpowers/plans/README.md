@@ -16,4 +16,4 @@ so each can use what the previous one actually produced.
 | 4c | OTP sign-in | Phone OTP login — provider waits on the client's answer from GoKwik (fallback: MSG91 SMS or email OTP) | waiting on GoKwik |
 | 4d | Blue Dart | Replace Delhivery: serviceability, rate card pricing, waybills, labels, pickups, tracking | waiting on the client's Blue Dart API keys |
 | 5 | Recommendations & ML (done, merged) | Event collection (consent-aware), content-based similarity, complete-the-look, co-occurrence, nightly ALS training + offline evaluation + guarded publish, personalised home row, recently viewed, admin model metrics | `2026-12-04-plan-5-recommendations.md` |
-| 6 | Hardening & launch (in progress) | Strict CSP, dependency scanning, k6 memory check on Render, deploy (Render + Cloudflare/Vercel + Neon + email), README/runbook, pre-launch security review | not yet written |
+| 6 | Hardening & launch (built, in review) | Strict CSP, dependency scanning, k6 memory check on Render, deploy (Render + Cloudflare/Vercel + Neon + email), README/runbook, pre-launch security review | not yet written |
