@@ -34,6 +34,7 @@ test("forgot and reset password", async ({ page, request }) => {
   const email = uniqueEmail();
   await signup(page, email);
   await page.getByRole("button", { name: "log out" }).click();
+  await expect(page).toHaveURL(/\/$/); // logout redirects home; navigating sooner races that redirect
 
   await page.goto("/forgot-password");
   await page.getByLabel("email", { exact: true }).fill(email);
