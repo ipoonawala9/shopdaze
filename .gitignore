@@ -21,5 +21,3 @@ scripts/assets/raw/
 *.iml
 .vscode/
 
-# local tooling
-.claude/
