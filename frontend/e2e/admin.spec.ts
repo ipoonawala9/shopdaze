@@ -103,7 +103,8 @@ test("invite, enrol, build a product, ship and refund an order", async ({ page, 
 
   // Shipped, so it has left the packing list.
   await page.goto(`${ADMIN}/orders`);
-  await expect(page.getByRole("table", { name: "orders" })).toBeVisible();
+  // A fresh database has no other order to pack, so the list may be empty.
+  await expect(page.getByRole("table", { name: "orders" }).or(page.getByText(/nothing to pack/))).toBeVisible();
   await expect(page.getByRole("link", { name: number })).toHaveCount(0);
   await page.goto(`${ADMIN}/orders/${number}`);
 
