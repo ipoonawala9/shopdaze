@@ -83,7 +83,15 @@ public class SecurityConfig {
                 .anonymous(a -> {})
                 .headers(h -> h
                         .frameOptions(f -> f.deny())
-                        .referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
+                        .referrerPolicy(r -> r.policy(ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+                        // the API only ever answers JSON: nothing on a response may load or frame anything
+                        .contentSecurityPolicy(c -> c.policyDirectives("default-src 'none'; frame-ancestors 'none'"))
+                        // TLS ends at Render and Vercel, so the request never looks secure here; send it anyway
+                        .httpStrictTransportSecurity(hsts -> hsts
+                                .requestMatcher(org.springframework.security.web.util.matcher.AnyRequestMatcher.INSTANCE)
+                                .includeSubDomains(true)
+                                .maxAgeInSeconds(63_072_000))
+                        .permissionsPolicyHeader(p -> p.policy("camera=(), microphone=(), geolocation=()")))
                 .exceptionHandling(e -> e.authenticationEntryPoint(jsonAuth).accessDeniedHandler(jsonAuth))
                 // not a bean: it would also be registered as a servlet filter outside the chain
                 .addFilterAfter(new AdminSessionFilter(clock, problems), SecurityContextHolderFilter.class)
