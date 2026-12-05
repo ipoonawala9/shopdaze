@@ -37,6 +37,7 @@ Tick each box on the live site, not on a laptop. Setup steps are in [deploy.md](
 ## Safety nets
 
 - [ ] GitHub → Actions: the latest `ci` and `dependency-scan` runs on `main` are green.
+- [ ] Render deploys only after CI passes (the blueprint sets it). Vercel → Settings → Deployment Checks requires the `ci` checks.
 - [ ] GitHub → Settings → Code security: Dependabot alerts and security updates are on.
 - [ ] The k6 load check passed and Render's memory stayed under about 460 MB
       ([deploy.md § 9](deploy.md#9-load-check)).
