@@ -1,0 +1,69 @@
+# Render blueprint for the API. Render → New → Blueprint → pick this repo.
+# Every secret is "sync: false": Render asks for it when the blueprint is first applied. See docs/deploy.md.
+services:
+  - type: web
+    name: daze-api
+    runtime: docker
+    plan: starter
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod
+      - key: COOKIES_SECURE
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_USERNAME
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
+      - key: PROXY_SECRET
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: DAZE_EMAIL_PROVIDER
+        value: smtp
+      - key: DAZE_EMAIL_FROM
+        value: hey.shopdaze@gmail.com
+      - key: SPRING_MAIL_HOST
+        value: smtp.gmail.com
+      - key: SPRING_MAIL_PORT
+        value: "587"
+      - key: SPRING_MAIL_USERNAME
+        value: hey.shopdaze@gmail.com
+      - key: SPRING_MAIL_PASSWORD
+        sync: false
+      - key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH
+        value: "true"
+      - key: SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE
+        value: "true"
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: DELHIVERY_BASE_URL
+        sync: false
+      - key: DELHIVERY_TOKEN
+        sync: false
+      - key: DELHIVERY_WEBHOOK_TOKEN
+        sync: false
+      - key: ADMIN_PATH
+        sync: false
+      - key: ADMIN_TOTP_KEY
+        sync: false
+      - key: ADMIN_IP_ALLOWLIST
+        sync: false
+      - key: ADMIN_BOOTSTRAP_EMAIL
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
