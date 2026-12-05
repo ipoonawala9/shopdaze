@@ -38,3 +38,4 @@ Rulings made while hardening the store for launch, in order, then what the pre-l
 
 - `ci` backend: `RecommendationApiTest.fallsBackToBestsellers` assumed no piece had sold more than 50; GitHub's test order let checkout tests push Avocado Set past that. The test now reproduces that state and sets the bestseller relative to the rest (failed, then passed).
 - `dependency-scan`: `cross-spawn` 7.0.6 (pulled in by eslint, build-time only) had one critical and one high advisory; updated to 7.1.2, plus a low `minimatch` fix. `npm audit` is clean, dev tools included.
+- `ci` e2e: the admin spec's "create shipment" needed a courier pickup location that only the local database had; the e2e profile's startup step now sets one on a fresh database (checked by clearing it locally first). The forgot-password spec raced logout's redirect home; it now waits for it.
