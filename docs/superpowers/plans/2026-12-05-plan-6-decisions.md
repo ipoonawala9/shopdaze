@@ -33,3 +33,8 @@ Rulings made while hardening the store for launch, in order, then what the pre-l
 ## Measured
 
 - API memory under Render's cap (512 MB, half a CPU), 3,000 browsing requests at 20 at a time: peaks of 357 and 367 MB with the heap at 50%; 473 MB in one run at 60%
+
+## Caught by the first real GitHub runs
+
+- `ci` backend: `RecommendationApiTest.fallsBackToBestsellers` assumed no piece had sold more than 50; GitHub's test order let checkout tests push Avocado Set past that. The test now reproduces that state and sets the bestseller relative to the rest (failed, then passed).
+- `dependency-scan`: `cross-spawn` 7.0.6 (pulled in by eslint, build-time only) had one critical and one high advisory; updated to 7.1.2, plus a low `minimatch` fix. `npm audit` is clean, dev tools included.
