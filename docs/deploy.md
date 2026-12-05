@@ -33,16 +33,22 @@ is under **Monitoring** in Neon.
 
 1. Render → **New → Blueprint** → connect the GitHub repo. Render reads [`render.yaml`](../render.yaml)
    and creates **daze-api** on the Starter plan ($7/month, 512 MB, always on) in Singapore.
-2. Render asks for every value marked `sync: false`. Generate the secrets on your own computer:
+2. Render asks for every value marked `sync: false`. The API won't start until all of them are real, so have
+   these ready first: the Gmail app password (step 5) and the Razorpay keys (step 6, step 1 only). Generate
+   the secrets on your own computer:
 
    ```bash
    openssl rand -hex 32        # PROXY_SECRET (the same value goes on Vercel too)
    openssl rand -hex 12        # ADMIN_PATH (the same value goes on Vercel too)
    openssl rand -base64 32     # ADMIN_TOTP_KEY (never change it later; see admin-setup.md)
+   openssl rand -hex 24        # RAZORPAY_WEBHOOK_SECRET (paste the same value into Razorpay in step 6)
    ```
 
-   - `FRONTEND_URL`: the Vercel address from step 3, e.g. `https://shopdaze.vercel.app`. Put a placeholder
-     in now and fix it after step 3.
+   Never reuse a value from this repository's code or README: they're public, and the API refuses them.
+
+   - `FRONTEND_URL`: the Vercel address from step 3. Vercel names it after the project, so put
+     `https://<project-name>.vercel.app` in now and correct it after step 3 if it differs. It must start
+     with `https://`.
    - `SPRING_MAIL_PASSWORD`: the Gmail app password (step 5).
    - Razorpay (step 6), Delhivery ([delhivery-setup.md](delhivery-setup.md)), Cloudinary
      ([admin-setup.md](admin-setup.md#cloudinary)), and `ADMIN_BOOTSTRAP_EMAIL`
@@ -96,7 +102,7 @@ step 10.
 2. **Settings → Webhooks → Add**:
    - URL: `https://<render-host>/api/webhooks/razorpay`. Use the Render host, not the storefront: the
      storefront deliberately refuses webhooks.
-   - Secret: a new random string (`openssl rand -hex 24`). The same value goes in `RAZORPAY_WEBHOOK_SECRET`.
+   - Secret: the `RAZORPAY_WEBHOOK_SECRET` you generated in step 2.
    - Events: `payment.captured`, `payment.failed`, `order.paid`.
 3. Redeploy the API, then place a real order of the cheapest piece and refund it from the console. This is
    on the [launch checklist](launch-checklist.md).
@@ -128,6 +134,9 @@ While it runs, open Render → daze-api → **Metrics → Memory**.
   are expected; they're the rate limits doing their job.
 - Render's memory stays under about 460 MB.
 
+The script leaves out search suggestions and "picked for you": from one computer, their per-address limits
+would turn most of those calls into cheap 429s.
+
 Locally, `bash scripts/memory-check.sh` runs the same check against the Docker image with Render's 512 MB
 cap. Before launch it peaked at about 360 MB.
 
@@ -145,5 +154,12 @@ When the domain is bought:
 
 ## Updating the site
 
-Pushing to `main` on GitHub deploys both parts: Render rebuilds the API and Vercel rebuilds the storefront.
-CI runs the tests on the same push. To undo a bad deploy, see [runbook.md](runbook.md#the-site-is-down).
+Pushing to `main` on GitHub deploys both parts.
+
+- **Render** waits for the GitHub checks (CI) to pass on the push before it deploys the API (`render.yaml`
+  sets that). A push that fails CI never reaches the API.
+- **Vercel** builds the storefront straight away. To make it wait too, turn on Vercel → the project →
+  Settings → **Deployment Checks**, and require the `ci` checks before promoting to production. Until then,
+  CI doesn't stop a storefront change from going live.
+
+To undo a bad deploy, see [runbook.md](runbook.md#the-site-is-down).
