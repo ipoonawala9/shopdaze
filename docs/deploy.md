@@ -109,8 +109,8 @@ own go-live checklist. Blue Dart replaces it once Plan 4d lands, and gets its ow
 ## 8. The first admin
 
 [admin-setup.md → The first admin](admin-setup.md#the-first-admin): set `ADMIN_BOOTSTRAP_EMAIL`, deploy,
-open the invite link from the API log, enrol the authenticator, and store the recovery codes somewhere
-safe and offline.
+open the invite link the API emails to that address, enrol the authenticator, and store the recovery codes
+somewhere safe and offline.
 
 ## 9. Load check
 
