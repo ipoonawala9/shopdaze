@@ -44,6 +44,9 @@ public class SecurityConfig {
                 // a ceiling on what one address can store, since browser ids are free to mint
                 new RateLimitRule(HttpMethod.POST, "/api/events", new RateLimitPolicy("events-daily", 500, Duration.ofDays(1))),
                 new RateLimitRule(HttpMethod.GET, "/api/recommendations/for-you", new RateLimitPolicy("for-you", 60, Duration.ofMinutes(1))),
+                new RateLimitRule(HttpMethod.POST, "/api/account/checkout", new RateLimitPolicy("checkout-create", 20, Duration.ofMinutes(15))),
+                new RateLimitRule(HttpMethod.POST, "/api/account/checkout/quote", new RateLimitPolicy("checkout-quote", 30, Duration.ofMinutes(1))),
+                new RateLimitRule(HttpMethod.POST, "/api/account/checkout/*/verify", new RateLimitPolicy("checkout-verify", 20, Duration.ofMinutes(15))),
                 new RateLimitRule(HttpMethod.POST, "/api/track", new RateLimitPolicy("track", 10, Duration.ofMinutes(15))),
                 new RateLimitRule(HttpMethod.POST, "/api/account/uploads/exchange-photo", new RateLimitPolicy("exchange-photo", 20, Duration.ofHours(1))),
                 new RateLimitRule(HttpMethod.POST, "/api/admin/auth/login", new RateLimitPolicy("admin-login", 5, Duration.ofMinutes(15))),
