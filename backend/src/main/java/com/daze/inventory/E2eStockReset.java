@@ -11,7 +11,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * End-to-end tests only (profile "e2e"): browser tests buy real stock from the local database, so each
- * e2e API boot puts every size back to 10, drops open holds and archives products earlier runs left behind. It runs before the storefront build,
+ * e2e API boot puts every size back to 10, drops open holds, archives products earlier runs left behind and gives
+ * the courier a pickup location if the database has none. It runs before the storefront build,
  * which may prerender stock. Never active in production.
  */
 @Profile("e2e")
@@ -34,6 +35,10 @@ class E2eStockReset implements ApplicationRunner {
         jdbc.sql("update product_variants set stock = 10").update();
         // products earlier admin specs left published; their photos only ever existed in the Cloudinary stand-in
         int archived = jdbc.sql("update products set status = 'ARCHIVED', updated_at = now() where status = 'ACTIVE' and name like 'e2e top %'").update();
+        // a fresh database (as in CI) has no courier pickup location, and shipments refuse to start without one
+        jdbc.sql("""
+                update site_settings set value = jsonb_set(value, '{pickupLocation}', '"Daze E2E"'), updated_at = now()
+                where key = 'shipping' and coalesce(value->>'pickupLocation', '') = ''""").update();
         catalog.evictAll();
         log.info("e2e: stock reset to 10 per size, {} leftover test products archived", archived);
     }
