@@ -128,7 +128,10 @@ class RecommendationApiTest extends ApiTestSupport {
 
     @Test
     void fallsBackToBestsellers() throws Exception {
-        jdbc.sql("update products set sold_count = 50 where slug = 'pina-colada-pants'").update();
+        // other tests' paid orders raise sold counts, and CI runs tests in another order: avocado may already lead
+        Integer avocadoBefore = jdbc.sql("select sold_count from products where slug = 'avocado-set'").query(Integer.class).single();
+        jdbc.sql("update products set sold_count = 60 where slug = 'avocado-set'").update();
+        jdbc.sql("update products set sold_count = (select max(sold_count) from products) + 50 where slug = 'pina-colada-pants'").update();
         try {
             for (String path : List.of("/api/recommendations/for-you", "/api/recommendations/for-you?recent=", "/api/recommendations/for-you?recent=nope")) {
                 JsonNode r = get(client(), path);
@@ -137,6 +140,7 @@ class RecommendationApiTest extends ApiTestSupport {
             }
         } finally {
             jdbc.sql("update products set sold_count = 0 where slug = 'pina-colada-pants'").update();
+            jdbc.sql("update products set sold_count = ? where slug = 'avocado-set'").param(avocadoBefore).update();
         }
     }
 
