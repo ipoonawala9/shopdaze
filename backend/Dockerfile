@@ -11,6 +11,6 @@ RUN addgroup -S daze && adduser -S daze -G daze
 USER daze
 WORKDIR /app
 COPY --from=build /app.jar app.jar
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=60 -XX:+UseSerialGC -Xss512k -XX:ReservedCodeCacheSize=64m -XX:MaxMetaspaceSize=128m"
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=50 -XX:+UseSerialGC -Xss512k -XX:ReservedCodeCacheSize=64m -XX:MaxMetaspaceSize=128m"
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
