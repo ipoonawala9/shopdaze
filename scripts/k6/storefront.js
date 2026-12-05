@@ -21,7 +21,6 @@ export const options = {
 // 429s are the rate limits doing their job, not failures
 http.setResponseCallback(http.expectedStatuses({ min: 200, max: 399 }, 429));
 
-const letters = "abcdefghijklmnopqrstuvwxyz";
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
 export default function () {
@@ -34,9 +33,9 @@ export default function () {
     const slug = pick(slugs);
     check(http.get(`${BASE}/products/${slug}`), { "product page 200": (r) => r.status === 200 });
     http.get(`${BASE}/api/products/${slug}/recommendations`);
-    http.get(`${BASE}/api/recommendations/for-you?recent=${slug}`);
   }
-  http.get(`${BASE}/api/search/suggest?q=${pick(letters)}${pick(letters)}${pick(letters)}`);
+  // search suggestions and "picked for you" are left out: from one computer their per-address limits
+  // (30 and 60 a minute) would turn them into cheap 429s; scripts/memory-check.sh covers them locally
 
   sleep(1 + Math.random() * 2);
 }
