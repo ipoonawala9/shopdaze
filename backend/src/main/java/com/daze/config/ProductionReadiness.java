@@ -20,6 +20,11 @@ public class ProductionReadiness implements InitializingBean {
 
     private static final Logger log = LoggerFactory.getLogger(ProductionReadiness.class);
     private static final Set<String> TEST_PROFILES = Set.of("local", "e2e", "test");
+    /** Proxy secrets published in this (public) repository: README, memory check, browser and API tests. */
+    private static final Set<String> PUBLISHED_SECRETS = Set.of(
+            "local-dev-proxy-secret-change-me-0123456789",
+            "memory-check-secret-0123456789abcdef0123",
+            "test-proxy-secret-0123456789abcdef0123456789");
 
     private final Environment env;
 
@@ -47,8 +52,11 @@ public class ProductionReadiness implements InitializingBean {
         if (db.isEmpty() || db.contains("localhost") || db.contains("127.0.0.1")) {
             out.add("DATABASE_URL points at this machine; use the Neon URL");
         }
-        if (value(env, "daze.proxy.secret").length() < 32) {
+        String secret = value(env, "daze.proxy.secret");
+        if (secret.length() < 32) {
             out.add("PROXY_SECRET must be at least 32 characters");
+        } else if (PUBLISHED_SECRETS.contains(secret)) {
+            out.add("PROXY_SECRET is a value published in the code; generate a new one (openssl rand -hex 32)");
         }
         if (!value(env, "daze.frontend-url").startsWith("https://")) {
             out.add("FRONTEND_URL must be the https:// storefront address");
@@ -56,10 +64,11 @@ public class ProductionReadiness implements InitializingBean {
         if (!"true".equalsIgnoreCase(value(env, "daze.cookies.secure", "true"))) {
             out.add("COOKIES_SECURE must be true (cookies only over https)");
         }
+        // anything but smtp keeps email in memory, so a typo would silently stop every email
         String email = value(env, "daze.email.provider", "log");
-        if (email.isEmpty() || email.equals("log")) {
-            out.add("DAZE_EMAIL_PROVIDER is 'log', so no email would leave the server; set it to smtp");
-        } else if (email.equals("smtp") && value(env, "spring.mail.password").isEmpty()) {
+        if (!email.equalsIgnoreCase("smtp")) {
+            out.add("DAZE_EMAIL_PROVIDER is '" + email + "', so no email would leave the server; set it to smtp");
+        } else if (value(env, "spring.mail.password").isEmpty()) {
             out.add("SPRING_MAIL_PASSWORD is blank, so email can't be sent");
         }
         requireSet(env, out, "daze.razorpay.key-id", "RAZORPAY_KEY_ID");
@@ -72,6 +81,9 @@ public class ProductionReadiness implements InitializingBean {
         List<String> out = new ArrayList<>();
         if (value(env, "daze.razorpay.key-id").startsWith("rzp_test_")) {
             out.add("RAZORPAY_KEY_ID is a test key: payments are pretend until it's the live key");
+        }
+        if (!value(env, "daze.delhivery.token").isEmpty() && value(env, "daze.delhivery.base-url").contains("staging")) {
+            out.add("DELHIVERY_BASE_URL is Delhivery's staging site: shipments made there are never picked up");
         }
         return out;
     }

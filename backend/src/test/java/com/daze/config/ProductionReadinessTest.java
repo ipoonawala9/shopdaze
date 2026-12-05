@@ -126,4 +126,40 @@ class ProductionReadinessTest {
                 .withUserConfiguration(ProductionReadiness.class)
                 .run(ctx -> assertThat(ctx).hasNotFailed().doesNotHaveBean(ProductionReadiness.class));
     }
+
+    @Test
+    void anEmailProviderTheAppDoesntKnow() {
+        // anything but smtp falls back to keeping email in memory, so a typo would silently stop all email
+        for (String typo : new String[] {"gmail", "smtpp"}) {
+            MockEnvironment env = valid();
+            env.setProperty("daze.email.provider", typo);
+            assertThat(ProductionReadiness.problems(env)).singleElement().asString().contains("DAZE_EMAIL_PROVIDER");
+        }
+        MockEnvironment caps = valid();
+        caps.setProperty("daze.email.provider", "SMTP");
+        caps.setProperty("spring.mail.password", "");
+        assertThat(ProductionReadiness.problems(caps)).singleElement().asString().contains("SPRING_MAIL_PASSWORD");
+    }
+
+    @Test
+    void theRepositorysPublishedSecretsAreRefused() {
+        // the repo is public: these values are in the README, the memory check and the browser tests
+        for (String published : new String[] {"local-dev-proxy-secret-change-me-0123456789",
+                "memory-check-secret-0123456789abcdef0123", "test-proxy-secret-0123456789abcdef0123456789"}) {
+            MockEnvironment env = valid();
+            env.setProperty("daze.proxy.secret", published);
+            assertThat(ProductionReadiness.problems(env)).singleElement().asString().contains("PROXY_SECRET");
+        }
+    }
+
+    @Test
+    void stagingCourierIsFlagged() {
+        MockEnvironment env = valid();
+        env.setProperty("daze.delhivery.token", "live-token");
+        env.setProperty("daze.delhivery.base-url", "https://staging-express.delhivery.com");
+        assertThat(ProductionReadiness.problems(env)).isEmpty();
+        assertThat(ProductionReadiness.warnings(env)).singleElement().asString().contains("DELHIVERY_BASE_URL");
+        env.setProperty("daze.delhivery.base-url", "https://track.delhivery.com");
+        assertThat(ProductionReadiness.warnings(env)).isEmpty();
+    }
 }
